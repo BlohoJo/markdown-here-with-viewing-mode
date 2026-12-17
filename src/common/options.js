@@ -35,16 +35,26 @@ function onLoad() {
   rawMarkdownIframe.addEventListener('load', () => renderMarkdown());
   rawMarkdownIframe.src = Utils.getLocalURL('/common/options-iframe.html');
 
-  forgotToRenderCheckEnabled.addEventListener('click', handleForgotToRenderChange, false);
+  // Gmail access is already declared for the viewing-mode listener. Turning
+  // off the send check must not revoke it.
+  if (navigator.userAgent.includes('Thunderbird')) {
+    forgotToRenderCheckEnabled.addEventListener('click', handleForgotToRenderChange, false);
+  }
 
-  document.getElementById('extensions-shortcut-link').addEventListener('click', function(event) {
-    event.preventDefault();
-    chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
-  });
+  const shortcutLink = document.getElementById('extensions-shortcut-link');
+  if (navigator.userAgent.includes('Firefox/')) {
+    shortcutLink.replaceWith(Utils.getMessage('options_page__firefox_shortcut'));
+  }
+  else {
+    shortcutLink.addEventListener('click', function(event) {
+      event.preventDefault();
+      chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+    });
+  }
 
   // Update the hotkey/shortcut value
-  chrome.commands.getAll().then(commands => {
-    const shortcut = commands[0].shortcut;
+  chrome.commands.getAll(commands => {
+    const shortcut = commands?.[0]?.shortcut;
     if (!shortcut) {
       // No shortcut set, or a conflict (that we lose)
       document.querySelector('.hotkey-current-error').style.display = '';
@@ -96,6 +106,7 @@ function onLoad() {
     mathEdit.value = prefs['math-value'];
 
     forgotToRenderCheckEnabled.checked = prefs['forgot-to-render-check-enabled-2'];
+    initToggleMode(prefs['toggle-mode']);
 
     headerAnchorsEnabled.checked = prefs['header-anchors-enabled'];
 
@@ -109,8 +120,6 @@ function onLoad() {
 
   // Load the changelist section
   loadChangelist();
-
-  showDonatePlea();
 
   // Special effort is required to open the test page in these clients.
   if (navigator.userAgent.indexOf('Thunderbird') >= 0 ||
@@ -153,7 +162,7 @@ function onLoad() {
   // options page. This is pretty ungraceful, but few users will encounter it, and fewer as
   // time goes on.
   setTimeout(function() {
-    if (!optionsGetSuccessful) {
+    if (!optionsGetSuccessful && navigator.userAgent.includes('Thunderbird')) {
       alert('It looks like you are running an older version of Thunderbird.\nOpen the Markdown Here Options via the message window Tools menu.');
       window.close();
     }
@@ -163,6 +172,34 @@ function onLoad() {
 }
 document.addEventListener('DOMContentLoaded', onLoad, false);
 
+
+function initToggleMode(savedMode) {
+  const select = document.getElementById('toggle-mode');
+  const error = document.getElementById('toggle-save-error');
+
+  function displayMode(mode) {
+    select.value = mode;
+    forgotToRenderCheckEnabled.disabled = mode === 'viewing';
+  }
+
+  displayMode(savedMode);
+  select.disabled = false;
+  // Save immediately, independently of the debounced CSS and preview updates.
+  select.addEventListener('change', function() {
+    const mode = select.value;
+    error.hidden = true;
+    displayMode(mode);
+    OptionsStore.setToggleMode(mode, function() {
+      if (chrome.runtime.lastError) {
+        displayMode(savedMode);
+        error.hidden = false;
+        return;
+      }
+      savedMode = mode;
+      showSavedMessage();
+    });
+  });
+}
 
 function localize() {
   const elements = document.querySelectorAll('[data-i18n]');
@@ -244,19 +281,21 @@ function checkChange() {
           // Show the "saved changes" message, unless this is the first save
           // (i.e., the one when the user first opens the options window).
           if (!firstSave) {
-            savedMsg.classList.add('showing');
-
-            // Hide it a bit later.
-            // Alternatively, could use the 'transitionend' event. But this way
-            // we control how long it shows.
-            setTimeout(function() {
-              savedMsg.classList.remove('showing');
-            }, 2000);
+            showSavedMessage();
           }
           firstSave = false;
         });
     }
   }
+}
+
+let hideSavedMessage;
+function showSavedMessage() {
+  savedMsg.classList.add('showing');
+  clearTimeout(hideSavedMessage);
+  hideSavedMessage = setTimeout(function() {
+    savedMsg.classList.remove('showing');
+  }, 2000);
 }
 
 // This function stolen entirely from contentscript.js and ff-overlay.js
@@ -373,13 +412,24 @@ function loadChangelist() {
 
       changes = marked(changes, markedOptions);
 
-      Utils.saferSetInnerHTML(document.getElementById('changelist'), changes);
+      const changelist = document.getElementById('changelist');
+      Utils.saferSetInnerHTML(changelist, changes);
+      // Preserve historical credits and issue titles without sending fork
+      // users to the original project's support channels.
+      changelist.querySelectorAll('a').forEach(link => {
+        if (link.textContent === link.href) {
+          // For bare URLs, show the page name instead of the old destination.
+          link.replaceWith(link.pathname.split('/').pop().replace(/-/g, ' ') || link.hostname);
+        }
+        else {
+          link.replaceWith(...link.childNodes);
+        }
+      });
 
       const prevVer = location.search ? location.search.match(/prevVer=([0-9\.]+)/) : null;
       if (prevVer) {
         const version = prevVer[1]; // capture group
 
-        const changelist = document.getElementById('changelist');
         const allH2s = changelist.querySelectorAll('h2');
         let prevVerStart = null;
 
@@ -419,36 +469,6 @@ function loadChangelist() {
     });
 }
 
-// Choose one of the donate pleas to use, and update the donate info so we can
-// A/B test them.
-function showDonatePlea() {
-  const pleas = document.querySelectorAll('.donate-plea');
-  const choice = Math.floor(Math.random() * pleas.length);
-  const plea = pleas[choice];
-  const pleaId = plea.id;
-  const submitType = plea.dataset.submitType;
-
-  const paypalSubmitImage = document.getElementById('paypal-submit-image');
-  const paypalSubmitCss = document.getElementById('paypal-submit-css');
-
-  if (paypalSubmitImage && paypalSubmitCss) {
-    if (submitType === 'paypal-submit-image') {
-      paypalSubmitImage.style.display = '';
-      paypalSubmitCss.style.display = 'none';
-    }
-    else {
-      paypalSubmitImage.style.display = 'none';
-      paypalSubmitCss.style.display = '';
-    }
-  }
-
-  plea.classList.remove('donate-plea-hidden');
-  const itemNumberInput = document.querySelector('#donate-button input[name="item_number"]');
-  if (itemNumberInput) {
-    itemNumberInput.value = 'options-page-' + pleaId;
-  }
-}
-
 // Reset the math img tag template to default.
 function resetMathEdit() {
   mathEdit.value = OptionsStore.defaults['math-value'];
@@ -457,10 +477,7 @@ document.getElementById('math-reset-button').addEventListener('click', resetMath
 
 // Handle forgot-to-render checkbox changes
 async function handleForgotToRenderChange(event) {
-  const isThunderbird = navigator.userAgent.indexOf('Thunderbird') !== -1;
-  const origins = isThunderbird
-    ? ['chrome://messenger/content/messengercompose/*'] // TODO: figure out if this is right -- it's probably not an "origin"
-    : ['https://mail.google.com/'];
+  const origins = ['chrome://messenger/content/messengercompose/*'];
 
   if (event.target.checked) {
     // We're enabling forgot-to-render, so request permissions

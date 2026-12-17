@@ -1,4 +1,70 @@
 {
+  "app_name_fork": {
+    "message": "Markdown Here with Viewing Mode"
+  },
+  "app_slogan_fork": {
+    "message": "Toggle Markdown formatting when reading Gmail messages or writing in a rich-text editor."
+  },
+  "viewing_menu_item": {
+    "message": "Toggle Markdown in Gmail message"
+  },
+  "viewing_target_missing": {
+    "message": "Open a Gmail message and click inside its body, then try again."
+  },
+  "viewing_disabled": {
+    "message": "Viewing is disabled. To format a received Gmail message, change Toggle Mode in the extension options."
+  },
+  "composing_disabled": {
+    "message": "Composing is disabled. To format a draft, change Toggle Mode in the extension options."
+  },
+  "render_failed": {
+    "message": "Could not render this draft. The original is unchanged."
+  },
+  "viewing_failed": {
+    "message": "Could not render this message. The original is unchanged."
+  },
+  "options_page__fork_notice": {
+    "message": "This is an independent fork of Markdown Here, originally created by Adam Pritchard."
+  },
+  "options_page__fork_support": {
+    "message": "For help with this version, please use the fork’s GitHub project."
+  },
+  "options_page__fork_releases": {
+    "message": "Releases and installation instructions"
+  },
+  "options_page__fork_donate": {
+    "message": "Both donation options support Adam Pritchard, the original author."
+  },
+  "options_page__toggle_mode": {
+    "message": "Toggle Mode"
+  },
+  "options_page__toggle_viewing": {
+    "message": "Viewing Only"
+  },
+  "options_page__toggle_composing": {
+    "message": "Composing Only"
+  },
+  "options_page__toggle_both": {
+    "message": "Both Viewing and Composing"
+  },
+  "options_page__toggle_help": {
+    "message": "Viewing works in Gmail. Composing works in supported rich-text editors."
+  },
+  "options_page__viewing_usage": {
+    "message": "To read a Gmail message, right-click inside the message and choose <strong>Toggle Markdown in Gmail message</strong>, or click inside the message and use the toolbar button. Toggle again to restore the original."
+  },
+  "options_page__composing_usage": {
+    "message": "To compose a message"
+  },
+  "options_page__forgot_to_render_mode": {
+    "message": "This check is paused in Viewing Only mode."
+  },
+  "options_page__toggle_save_error": {
+    "message": "Could not save Toggle Mode. Please try again."
+  },
+  "options_page__firefox_shortcut": {
+    "message": "about:addons → gear menu → Manage Extension Shortcuts"
+  },
   "app_name": {
     "message": "Markdown Here",
     "description": "the name of the extension"
@@ -104,33 +170,6 @@
     "message": "Resources and Links",
     "description": "A section title"
   },
-  "options_page__resources_cheatsheet_link": {
-    "message": "If you're new to Markdown, the <a href=\"https://github.com/adam-p/markdown-here/wiki/Markdown-Here-Cheatsheet\" target=\"_blank\">Markdown Here Cheatsheet</a> will make you a pro-star."
-  },
-  "options_page__advanced_usage": {
-    "message": "For lots more info and advanced usage, see the <a href=\"https://github.com/adam-p/markdown-here\" target=\"_blank\">Markdown Here project page</a>. You should also explore the options below."
-  },
-  "options_page__ghdiscussions": {
-    "message": "Ask a question or start a conversation in <a href=\"https://github.com/adam-p/markdown-here/discussions\" target=\"_blank\">Markdown Here's GitHub Discussions</a>."
-  },
-  "options_page__mdh_wiki": {
-    "message": "Visit the <a href=\"https://github.com/adam-p/markdown-here/wiki\" target=\"_blank\">Markdown Here wiki</a> for info about <a href=\"https://github.com/adam-p/markdown-here/wiki/Compatibility\" target=\"_blank\">where else MDH works</a> and more <a href=\"https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks\" target=\"_blank\">tips and tricks</a>."
-  },
-  "options_page__next_steps": {
-    "message": "If you're interested in what the future holds for Markdown Here, check out the <a href=\"https://github.com/adam-p/markdown-here#next-steps\" target=\"_blank\">Next Steps section</a> of the README."
-  },
-  "options_page__donate_plea_1": {
-    "message": "Once you decide Markdown Here is pretty sweet, please help me to buy some flowers for my wife so she's not too upset about how much time I spend working on it. <strong>Thank you!</strong>"
-  },
-  "options_page__donate_plea_2": {
-    "message": "<strong>Help make Markdown Here better!</strong>"
-  },
-  "options_page__donate_plea_3": {
-    "message": "<strong>Help support the development of Markdown Here!</strong>"
-  },
-  "options_page__donate_plea_4": {
-    "message": "You know what makes it easier to keep Markdown Here working on Chrome, Firefox, Thunderbird, Opera, Gmail, Yahoo, Hotmail, Blogger, Evernote, etc.? <strong>Coffee!</strong>"
-  },
   "options_page__other_donation_options": {
     "message": "Other donation options",
     "description": "Link to a page that provides other ways to donate"
@@ -199,12 +238,6 @@
     "message": "If this feature is enabled, text between dollar signs — <code>$$</code> — will be interpreted as mathematical formulae. For example, <code>$$\\Delta$$</code> would be rendered as a delta symbol.",
     "description": "Note: Double dollar signs ($$) are necessary to get a single dollar sign."
   },
-  "options_page__tex_math_codecogs_customization_2": {
-    "message": "For render customization options, see the <a href=\"https://editor.codecogs.com/docs/4-LaTeX_rendering.php\" target=\"_blank\">CodeCogs documentation</a> for this service."
-  },
-  "options_page__tex_math_customization_3": {
-    "message": "A good resource for creating TeX formulae is the <a href=\"https://editor.codecogs.com/\" target=\"_blank\">CodeCogs Equation Editor</a>."
-  },
   "options_page__tex_math_customization_4": {
     "message": "Formulae are rendered to images, so email recipients will have to enable images to be shown to see the rendering."
   },
@@ -248,42 +281,16 @@
     "message": "<b>Enable \"forgot-to-render\" check.</b>",
     "description": "Label for the checkbox that enables the forgot-to-render feature"
   },
-  "options_page__forgot_to_render_1": {
-    "message": "Currently only supported in Gmail and Thunderbird. If enabled, expect a prompt asking you to give MDH permission to access mail.google.com.",
-    "description": "Descriptive text referring to the 'forgot-to-render' feature. Tells the user that it's only available for limited platforms."
-  },
   "options_page__forgot_to_render_2": {
     "message": "When you send an email, this checks the content to see if it looks like you wrote it in Markdown, but forgot to render it (i.e., click \"Markdown Toggle\") before sending. This may need to be disabled if it interferes with your ability to send email.",
     "description": "Descriptive text explaining the 'forgot-to-render' feature."
-  },
-  "options_page__forgot_to_render_4": {
-    "message": "If this feature stops working for you, please let us know by posting in our <a href=\"https://github.com/adam-p/markdown-here/discussions\" target=\"_blank\">GitHub Discussions</a> or by <a href=\"https://github.com/adam-p/markdown-here/issues\" target=\"_blank\">creating an issue</a>. (Hooking into the email sending web UI is brittle and will sometimes break. Letting us know when that happens is useful and appreciated.)",
-    "description": "Descriptive text referring to the 'forgot-to-render' feature (which is prone to break when Google changes its webmail code)."
-  },
-  "options_page__contributing_title": {
-    "message": "Contributing",
-    "description": "A section title"
-  },
-  "options_page__contributing_1": {
-    "message": "<strong>If you have ever put a code block into an email, then you can help make Markdown Here better.</strong> <a href=\"https://github.com/adam-p/markdown-here/blob/master/CONTRIBUTING.md\" target=\"_blank\">CONTRIBUTING.md</a>"
-  },
-  "options_page__contributing_2": {
-    "message": "Help make Markdown Here available in your language. <a href=\"https://github.com/adam-p/markdown-here/blob/master/CONTRIBUTING.md#translation\" target=\"_blank\">Translations are welcome.</a>"
-  },
-  "options_page__footer_1": {
-    "message": "<em>Markdown Here</em> is open source. To ask questions, report bugs, request features, or contribute, visit the <a target=\"_blank\" href=\"https://github.com/adam-p/markdown-here\">GitHub project page</a> and <a target=\"_blank\" href=\"https://github.com/adam-p/markdown-here/issues\">create an issue</a> or <a target=\"_blank\" href=\"https://github.com/adam-p/markdown-here/discussions\">participate in Discussions</a>.",
-    "description": "part of the page footer text"
-  },
-  "options_page__footer_2": {
-    "message": "Created by <a target=\"_blank\" href=\"https://adam-p.github.io/\">Adam Pritchard</a>.",
-    "description": "part of the page footer text"
   },
   "options_page__changes_saved": {
     "message": "Changes saved",
     "description": "message that shows when user changes have been saved"
   },
   "options_page__preview_markdown": {
-    "message": "```javascript<br>\nfunction syntaxHighlighting() {<br>\n&nbsp; var n = 33;<br>\n&nbsp; var s = \"hello, こんにちは\";<br>\n&nbsp; console.log(s);<br>\n}<br>\n```<br>\n<br>\n* plain<br>\n* *emphasis*<br>\n&nbsp; * **strong emphasis**<br>\n&nbsp; &nbsp; * ~~strikethrough~~<br>\n* `inline code`<br>\n<br>\n1. Numbered list<br>\n&nbsp;&nbsp;&nbsp;1. Numbered sub-list<br>\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>\n2. [Link](https://www.google.com)<br>\n<br>\n<br>\nAn image: ![Markdown Here logo](https:\/\/raw.githubusercontent.com\/adam-p\/markdown-here\/master\/src\/common\/images\/icon24.png)\n<br>\n<br>\n> Block quote.&nbsp; <br>\n> *With* **some** `markdown`.<br>\n<br>\nIf **TeX Math** support is enabled, this is the quadratic equation:&nbsp;<br>\n$$-b \\pm \\sqrt{b^2 - 4ac} \\over 2a$$<br>\n<br>\n# Header 1<br>\n## Header 2<br>\n### Header 3<br>\n#### Header 4<br>\n##### Header 5<br>\n###### Header 6<br>\n&nbsp; <br>\n| Tables        | Are           | Cool  |<br>\n| ------------- |:-------------:| -----:|<br>\n| column 3 is   | right-aligned | $$1600 |<br>\n| column 2 is   | centered      |   $$12 |<br>\n| zebra stripes | are neat      |    $$1 |<br>\n<br>\nHere's a horizontal rule:<br>\n<br>\n---<br>\n<br>\n```<br>\ncode block<br>\nwith no highlighting<br>\n```<br>\n<br>\n",
+    "message": "```javascript<br>\nfunction syntaxHighlighting() {<br>\n&nbsp; var n = 33;<br>\n&nbsp; var s = \"hello, こんにちは\";<br>\n&nbsp; console.log(s);<br>\n}<br>\n```<br>\n<br>\n* plain<br>\n* *emphasis*<br>\n&nbsp; * **strong emphasis**<br>\n&nbsp; &nbsp; * ~~strikethrough~~<br>\n* `inline code`<br>\n<br>\n1. Numbered list<br>\n&nbsp;&nbsp;&nbsp;1. Numbered sub-list<br>\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>\n2. [Link](https://github.com/BlohoJo/markdown-here-with-viewing-mode)<br>\n<br>\n<br>\nAn image: ![Markdown Here logo](images/icon24.png)\n<br>\n<br>\n> Block quote.&nbsp; <br>\n> *With* **some** `markdown`.<br>\n<br>\nIf **TeX Math** support is enabled, this is the quadratic equation:&nbsp;<br>\n$$-b \\pm \\sqrt{b^2 - 4ac} \\over 2a$$<br>\n<br>\n# Header 1<br>\n## Header 2<br>\n### Header 3<br>\n#### Header 4<br>\n##### Header 5<br>\n###### Header 6<br>\n&nbsp; <br>\n| Tables        | Are           | Cool  |<br>\n| ------------- |:-------------:| -----:|<br>\n| column 3 is   | right-aligned | $$1600 |<br>\n| column 2 is   | centered      |   $$12 |<br>\n| zebra stripes | are neat      |    $$1 |<br>\n<br>\nHere's a horizontal rule:<br>\n<br>\n---<br>\n<br>\n```<br>\ncode block<br>\nwith no highlighting<br>\n```<br>\n<br>\n",
     "description": "This doesn't need to be translated, unless you want to make it more relevant to your language. The raw Markdown used for previewing user styling changes. Also shows users what can be done with Markdown. Please note that the double dollar signs ($$) are needed to make a single dollar sign in the application."
   },
   "currently_in_use": {
@@ -299,10 +306,10 @@
     "description": "Label for the checkbox that enables the automatic header anchors feature. This means that an 'anchor' is created at every heading (H1, H2, etc.) in the user's Markdown. The user can then create links that will jump to these anchors, like in the table of contents of a document."
   },
   "options_page__header_anchors_enabled_1": {
-    "message": "This is great if you want to put a table of contents or other internal links into your content. <a href=\"https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks#wiki-header-anchors\" target=\"_blank\">Learn about how to use it in the MDH wiki.</a>"
+    "message": "This is great if you want to put a table of contents or other internal links into your content."
   },
   "options_page__header_anchors_enabled_2": {
-    "message": "It's disabled by default because it <a href=\"https://github.com/adam-p/markdown-here/issues/155\" target=\"_blank\">creates visual noise in Thunderbird</a>. (And most people probably won't use the feature.)"
+    "message": "It's disabled by default because it creates visual noise in Thunderbird. (And most people probably won't use the feature.)"
   },
   "options_page__gfm_line_breaks_enabled_label": {
     "message": "<b>Enable GFM line breaks.</b>",

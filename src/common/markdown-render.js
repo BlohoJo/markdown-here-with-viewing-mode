@@ -25,7 +25,7 @@ var MarkdownRender = {};
  Using the functionality provided by the functions htmlToText and markdownToHtml,
  render html into pretty text.
  */
-function markdownRender(mdText, userprefs, marked, hljs) {
+function markdownRender(mdText, userprefs, marked, hljs, viewing = false) {
   function mathify(mathcode) {
     return userprefs['math-value']
             .replace(/\{mathcode\}/ig, mathcode)
@@ -35,13 +35,21 @@ function markdownRender(mdText, userprefs, marked, hljs) {
   // Hook into some of Marked's renderer customizations
   var markedRenderer = new marked.Renderer();
 
+  // Received mail is untrusted. Do not construct remote image or math
+  // requests, even if the user opted into them for their own drafts.
+  if (viewing) {
+    markedRenderer.image = function(href, title, alt) {
+      return alt || '[image]';
+    };
+  }
+
   var sanitizeLinkForAnchor = function(text) {
     return text.toLowerCase().replace(/[^\w]+/g, '-');
   };
 
   var defaultHeadingRenderer = markedRenderer.heading;
   markedRenderer.heading = function (text, level, raw) {
-    if (userprefs['header-anchors-enabled']) {
+    if (!viewing && userprefs['header-anchors-enabled']) {
       // Add an anchor right above the heading. See MDH issue #93.
       var sanitizedText = sanitizeLinkForAnchor(text);
       var anchorLink = '<a href="#" name="' + sanitizedText + '"></a>';
@@ -57,6 +65,14 @@ function markdownRender(mdText, userprefs, marked, hljs) {
 
   var defaultLinkRenderer = markedRenderer.link;
   markedRenderer.link = function(href, title, text) {
+    if (viewing) {
+      // Keep the label for unsupported or relative links. The content script
+      // also checks the decoded URL after parsing the sanitized fragment.
+      if (!/^(?:https?:\/\/|mailto:)/i.test(href)) {
+        return text;
+      }
+      return defaultLinkRenderer.call(this, href, title, text);
+    }
     // Added to fix MDH issue #57: MD links should automatically add scheme.
     // Note that the presence of a ':' is used to indicate a scheme, so port
     // numbers will defeat this.
@@ -76,7 +92,7 @@ function markdownRender(mdText, userprefs, marked, hljs) {
     renderer: markedRenderer,
     gfm: true,
     pedantic: false,
-    sanitize: false,
+    sanitize: viewing,
     tables: true,
     smartLists: true,
     breaks: userprefs['gfm-line-breaks-enabled'],
@@ -84,7 +100,7 @@ function markdownRender(mdText, userprefs, marked, hljs) {
     // Bit of a hack: highlight.js uses a `hljs` class to style the code block,
     // so we'll add it by sneaking it into this config field.
     langPrefix: 'hljs language-',
-    math: userprefs['math-enabled'] ? mathify : null,
+    math: !viewing && userprefs['math-enabled'] ? mathify : null,
     highlight: function(codeText, codeLanguage) {
         if (codeLanguage &&
             hljs.getLanguage(codeLanguage.toLowerCase())) {
