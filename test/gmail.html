@@ -44,6 +44,7 @@
     const second = document.getElementById('second');
     const draft = document.getElementById('draft');
     const original = first.outerHTML;
+    const secondOriginal = second.outerHTML;
     const child = first.firstChild;
     const toggle = (intent = 'toolbar') => onAction({action: 'button-click', intent, mode});
     const menu = node => {
@@ -59,13 +60,17 @@
     check(rendered.querySelector('a').rel === 'noopener noreferrer', 'link protection');
     check(first.style.display === 'none' && !preview(second), 'only visible message');
     menu(first.previousElementSibling);
-    check(first.outerHTML === original && first.firstChild === child, 'original HTML and nodes');
+    check(!preview(first), 'right-click did not remove the preview: ' + alerts.join(', '));
+    check(first.firstChild === child, 'original message node was replaced');
+    check(!first.hasAttribute('style'), 'unexpected inline style: ' + JSON.stringify(first.getAttribute('style')));
+    check(first.outerHTML === original, 'changed original HTML: ' + first.outerHTML);
     document.getElementById('second-row').hidden = false;
     markdownHereTarget.click = new WeakRef(second);
     toggle();
     check(preview(second).querySelectorAll('li').length === 2, 'toolbar in thread');
     toggle();
     check(second.style.getPropertyPriority('display') === 'important', 'restore display priority');
+    check(second.outerHTML === secondOriginal, 'changed styled message HTML: ' + second.outerHTML);
     getSelection().setBaseAndExtent(first.firstChild, 0, second.firstChild, 1);
     toggle();
     check(!preview(first) && !preview(second) && alerts.pop() === 'viewing_target_missing',
@@ -112,6 +117,15 @@
     await Promise.resolve();
     check(!preview(first) && first.style.display !== 'none', 'Gmail hid original body');
     first.hidden = false;
+    first.setAttribute('style', '');
+    menu(first);
+    menu(first.previousElementSibling);
+    check(first.getAttribute('style') === '', 'lost explicitly empty style attribute');
+    menu(first);
+    first.style.color = 'blue';
+    await Promise.resolve();
+    check(!preview(first) && first.style.color === 'blue' && first.style.display === '',
+      'restore must preserve concurrent Gmail style changes');
     const dynamic = document.createElement('div');
     dynamic.className = 'a3s';
     dynamic.textContent = '**Dynamic** ![pixel](https://image.invalid/) <input> [bad](file:///tmp)';

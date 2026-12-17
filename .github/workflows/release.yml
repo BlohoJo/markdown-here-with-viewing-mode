@@ -25,10 +25,10 @@ jobs:
             echo "::error::Expected tag $expected for this manifest"
             exit 1
           fi
-      - name: Test toggle behavior
-        run: |
-          node --test test/*.test.js
-          CHROME_BIN="$(command -v google-chrome)" node test/browser-smoke.js
+      - name: Test settings, menus and rendering
+        run: node --test test/*.test.js
+      - name: Test Gmail preview and draft toggles in Chrome
+        run: CHROME_BIN="$(command -v google-chrome)" node test/browser-smoke.js
       - name: Build and verify both unsigned packages
         run: |
           python3 utils/build_release.py

@@ -88,16 +88,22 @@ const GmailView = (() => {
   }
 
   function show(body, host) {
-    const hadStyle = body.hasAttribute('style');
+    // CSSOM edits can normalize Gmail's inline CSS or leave style="" on an
+    // originally unstyled element. Keep the exact attribute, including null.
+    const originalStyle = body.getAttribute('style');
     const display = body.style.display;
     const priority = body.style.getPropertyPriority('display');
 
     function restore() {
       observer.disconnect();
       host.remove();
-      if (body.style.display === 'none') {
+      if (body.getAttribute('style') === hiddenStyle) {
+        if (originalStyle === null) body.removeAttribute('style');
+        else body.setAttribute('style', originalStyle);
+      } else if (body.style.display === 'none' &&
+                 body.style.getPropertyPriority('display') === 'important') {
+        // Gmail changed other styles during the preview. Undo only our edit.
         body.style.setProperty('display', display, priority);
-        if (!hadStyle && !body.style.length) body.removeAttribute('style');
       }
       previews.delete(body);
       originals.delete(host);
@@ -113,6 +119,7 @@ const GmailView = (() => {
     });
     body.before(host);
     body.style.setProperty('display', 'none', 'important');
+    const hiddenStyle = body.getAttribute('style');
     previews.set(body, {host, restore});
     originals.set(host, body);
     observer.observe(body, {

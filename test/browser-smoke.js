@@ -34,8 +34,11 @@ try {
   ], { encoding: 'utf8', timeout: 45000, maxBuffer: 8 * 1024 * 1024 });
   if (result.error) throw result.error;
   if (result.status || !result.stdout.includes('<title>PASS</title>')) {
-    console.error(result.stderr, result.stdout.match(/<pre id="result">[\s\S]*?<\/pre>/)?.[0]);
-    throw new Error('Gmail browser smoke test failed');
+    const detail = result.stdout.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1];
+    // Headless Chrome also reports unrelated desktop service warnings.
+    // Keep its diagnostics for launch failures, and surface assertion errors directly.
+    if (result.status || !detail || detail === 'Running tests') console.error(result.stderr);
+    throw new Error('Gmail browser smoke test failed\n' + (detail || 'No test result'));
   }
   console.log('Gmail browser smoke test passed');
 } finally {
