@@ -7,7 +7,7 @@
 DIST_DIR = dist
 UTILS_DIR = utils
 
-.PHONY: all clean build
+.PHONY: all clean build release
 
 build: | clean
 	cd $(UTILS_DIR); \
@@ -17,3 +17,6 @@ clean:
 	rm -rf $(DIST_DIR)
 
 all: clean build
+
+release:
+	python3 $(UTILS_DIR)/build_release.py

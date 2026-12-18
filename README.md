@@ -1,224 +1,68 @@
-# ![Markdown Here logo](https://raw.github.com/adam-p/markdown-here/master/src/common/images/icon48.png) Markdown Here
+# Markdown Here with Viewing Mode
 
-[**Visit the website.**](https://markdown-here.com)<br>
-[**Get it for Chrome.**](https://chrome.google.com/webstore/detail/elifhakcjgalahccnjkneoccemfahfoa)<br>
-[**Get it for Firefox.**](https://addons.mozilla.org/firefox/addon/markdown-here/)<br>
-[**Get it for Thunderbird.**](https://addons.mozilla.org/thunderbird/addon/markdown-here/)<br>
-[**Get it for Opera.**](https://addons.opera.com/extensions/details/markdown-here/)<br>
-[**Discuss it and ask questions in GitHub Discussions.**](https://github.com/adam-p/markdown-here/discussions)<br>
+This independent fork of [Adam Pritchard’s Markdown Here](https://github.com/adam-p/markdown-here) adds a reversible Markdown preview for **received messages in desktop Gmail**. The existing rich-text editor toggle remains available for drafts and replies. Please direct questions and bug reports about this build to [the fork](https://github.com/BlohoJo/markdown-here-with-viewing-mode). Both donation controls in Options still support Adam Pritchard.
 
-*Markdown Here* is a Google Chrome, Firefox, Opera, and Thunderbird extension that lets you write email<sup>&dagger;</sup> in Markdown<sup>&Dagger;</sup> and render them before sending. It also supports syntax highlighting (just specify the language in a fenced code block).
+## Install the unsigned builds
 
-Writing email with code in it is pretty tedious. Writing Markdown with code in it is easy. I found myself writing email in Markdown in the GitHub in-browser editor, then copying the preview into email. This is a pretty absurd workflow, so I decided to create a tool to write and render Markdown right in the email.
+Get the Firefox XPI or Chromium ZIP from [Releases](https://github.com/BlohoJo/markdown-here-with-viewing-mode/releases) or the artifacts for a successful [build](https://github.com/BlohoJo/markdown-here-with-viewing-mode/actions/workflows/release.yml). Follow the [installation instructions](utils/INSTALL.md). Use Firefox Developer Edition with a separate test profile, or load the extracted Chromium folder in Developer mode.
 
-To discover what can be done with Markdown in *Markdown Here*, check out the [Markdown Here Cheatsheet](https://github.com/adam-p/markdown-here/wiki/Markdown-Here-Cheatsheet) and the other [wiki pages](https://github.com/adam-p/markdown-here/wiki).
+Disable the store version while testing to avoid duplicate menus and conflicting shortcuts. Allow site access for `mail.google.com` and reload any open Gmail tabs. The fork has its own extension identity, so the original extension’s saved preferences do not carry over.
 
-<sup>&dagger;: And Google Groups posts, and Blogger posts, and Evernote notes, and Wordpress posts! [See more](#compatibility).</sup><br>
-<sup>&Dagger;: And TeX mathematical formulae!</sup>
+## Read a message
 
-![screenshot of conversion](https://raw.github.com/adam-p/markdown-here/master/store-assets/markdown-here-image1.gimp.png)
+1. Expand a Gmail message containing Markdown.
+2. Right-click inside its body and choose **Toggle Markdown in Gmail message**. Alternatively, click in the message, then use the toolbar icon, the extension menu or **Alt+Shift+M**.
+3. Toggle again to show the original. The preview changes only your current view. It does not edit your mailbox.
 
-### Table of Contents
-**[Installation Instructions](#installation-instructions)**<br>
-**[Usage Instructions](#usage-instructions)**<br>
-**[Troubleshooting](#troubleshooting)**<br>
-**[Compatibility](#compatibility)**<br>
-**[Notes and Miscellaneous](#notes-and-miscellaneous)**<br>
-**[Building the Extension Bundles](#building-the-extension-bundles)**<br>
-**[Next Steps, Credits, Feedback, License](#next-steps)**<br>
+A selection identifies the message to preview. The preview covers the **whole visible message body**, even if only a few words are selected. When several messages are expanded, click the one you want first. With a single expanded message, you can go straight to the toolbar.
 
-## Installation Instructions
+Rendering is manual. The preview interprets the visible text, including line breaks, headings, lists, tables, quotes and fenced code. Gmail’s original HTML formatting and collapsed history stay in the original view. For privacy, the preview shows image descriptions and literal math, treats raw HTML as text and limits clickable links to HTTP, HTTPS and mailto. See [Privacy](PRIVACY.md).
 
-### Chrome
+## Write a message
 
-#### Chrome Web Store
+Use a rich-text editor with Gmail’s plain text mode turned off. Type Markdown such as `**Hello** from *Markdown Here*`, then click the toolbar icon, press **Alt+Shift+M** or right-click in the editor and choose **Markdown Toggle**. Review the formatted draft before sending.
 
-Go to the [Chrome Web Store page for *Markdown Here*](https://chrome.google.com/webstore/detail/elifhakcjgalahccnjkneoccemfahfoa) and install normally.
+- With no selection, the extension toggles the draft. Select a complete paragraph to convert only that part.
+- To undo a conversion, place the cursor in the rendered block and toggle again. Edits made inside the rendered block may be lost on reverting.
+- To leave previous messages untouched in a reply, select only your new text. The converter also excludes blockquoted replies and recognizes signatures separated by a line containing two dashes and a space.
+- Specify a language after the opening triple backticks for syntax highlighting. Styles, highlighting themes, line breaks and optional math rendering are configurable in Options.
 
-After installing, make sure to reload your webmail or restart Chrome!
+## Choose a mode
 
-#### Manual/Development
+Open the extension’s **Options** page and change **Toggle Mode**. Changes are saved immediately.
 
-1. Clone this repo.
-2. In Chrome, open the Extensions settings. (Wrench button, Tools, Extensions.)
-3. On the Extensions settings page, click the "Developer Mode" checkbox.
-4. Click the now-visible "Load unpacked extension…" button. Navigate to the directory where you cloned the repo, then the `src` directory under that.
-5. The *Markdown Here* extension should now be visible in your extensions list.
-6. Reload your webmail page (and maybe application) before trying to convert an email.
+| Mode | Received Gmail messages | Rich-text drafts |
+| --- | --- | --- |
+| **Both Viewing and Composing** (default) | Yes | Yes |
+| **Viewing Only** | Yes | No |
+| **Composing Only** | No | Yes |
 
-### Firefox and Thunderbird
+Viewing Only pauses the optional forgot-to-render reminder without changing its saved setting. Switching to Composing Only closes open previews. The sample on the Options page remains available in every mode.
 
-#### Mozilla Add-ons site
+If a shortcut does nothing, check for conflicts in your browser’s extension shortcut settings. If Gmail cannot identify a target, expand the message and right-click its text. The viewer relies on Gmail’s desktop message layout, which Google can change.
 
-Go to the [Firefox Add-ons page for *Markdown Here*](https://addons.mozilla.org/en-US/firefox/addon/markdown-here/) and install normally.
+## Build and test
 
-Or go to the "Tools > Add-ons" menu and then search for "Markdown Here".
+Run these commands in the repository root. The build uses the Python 3 standard library. Tests use Node.js 20 or later and a local Chrome or Chromium executable.
 
-After installing, make sure to restart Firefox/Thunderbird!
-
-**Note:** It takes up to a month for Mozilla to approve changes to the Firefox/Thunderbird extension, so updates (features, fixes) will lag behind what is shown here. You can manually choose to install the newest version before it's reviewed from the list of versions: [https://addons.mozilla.org/en-US/firefox/addon/markdown-here/versions/](https://addons.mozilla.org/en-US/firefox/addon/markdown-here/versions/)
-
-#### Manual/Development
-
-1. Clone this repo.
-2. Follow the instructions in the MDN ["Your first WebExtension"](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Your_first_WebExtension#installing) article.
-
-### Opera
-
-Note that *Markdown Here* only works with Opera versions 16 and higher (i.e., the ones that are based on Chromium).
-
-Go to the [Opera Add-ons store page for *Markdown Here*](https://addons.opera.com/en/extensions/details/markdown-here/) and install normally.
-
-After installing, make sure to reload your webmail or restart Chrome!
-
-## Usage Instructions
-
-Install it, and then…
-
-1. In Chrome/Opera, *make sure* you reload your web mail page before trying to use Markdown Here.
-2. In Chrome/Firefox/Opera, log into your Gmail, Hotmail, or Yahoo account and start a new email. In Thunderbird, start a new message.
-3. Make sure you're using the rich editor.
-   * In Gmail, click the "Rich formatting" link, if it's visible.
-   * In Thunderbird, make sure "Compose messages in HTML format" is enabled in your "Account Settings", "Composition & Addressing" pane.
-4. Compose an email in Markdown. For example:
-
-   <pre>
-   **Hello** `world`.
-
-   ```javascript
-   alert('Hello syntax highlighting.');
-   ```
-   </pre>
-
-5. Right-click in the compose box and choose the "Markdown Toggle" item from the context menu. Or click the button that appears on your toolbar. Or use the hotkey (<kbd>SHIFT</kbd>+<kbd>ALT</kbd>+<kbd>M</kbd> by default).
-6. You should see your email rendered correctly from Markdown into rich HTML.
-7. Send your awesome email to everyone you know. It will appear to them the same way it looks to you.
-
-### Revert to Markdown
-
-After rendering your Markdown to pretty HTML, you can still get back to your original Markdown. Just right-click anywhere in the newly rendered Markdown and click "Markdown Toggle" -- your email compose body will change back to the Markdown you had written.
-
-Note that any changes you make to the pretty HTML will be lost when you revert to Markdown.
-
-In Gmail, you can also use the browser's Undo command (<kbd>CTRL</kbd>+<kbd>Z</kbd> / <kbd>CMD</kbd>+<kbd>Z</kbd>, or from the Edit menu). Be warned that you might also lose the last few characters you entered.
-
-### Replies
-
-In Gmail, Thunderbird, and Google Groups, you can use "Markdown Toggle" normally: just write your reply (top, bottom, inline, wherever) and then convert. The original email that you're replying to will be left alone. (Technically: Existing `blockquote` blocks will be left intact.)
-
-In Hotmail and Yahoo (which don't put the original in a `blockquote`), and optionally in Gmail, Thunderbird, and Google Groups, you can ensure that only the part of the reply that you wrote gets converted by selecting what you want to convert and then clicking "Markdown Toggle" -- see the next section.
-
-### Selection/Piecemeal Conversion
-
-Sometimes you don't want to convert the entire email; sometimes your email isn't entirely Markdown. To convert only part of the email, select the text (with your mouse or keyboard), right-click on it, and click the "Markdown Toggle" menu item. Your selection is magically rendered into pretty HTML.
-
-To revert back to Markdown, just put your cursor anywhere in the block of converted text, right-click, and click the "Markdown Toggle" menu item again. Now it's magically back to the original Markdown.
-
-![screenshot of selection conversion](https://raw.github.com/adam-p/markdown-here/master/store-assets/markdown-here-image2.gimp.png)
-
-#### Things to know about converting/reverting a selection
-
-* If you select only part of a block of text, only that text will be converted. The converted block will be wrapped in a paragraph element, so the original line will be broken up. You probably don't want to ever do this.
-
-* You can select and revert multiple converted blocks at the same time. One upshot of this is that you can select your entire email, click "Markdown Toggle", and all portions of it that you had converted will be reverted.
-
-* If you don't have anything selected when you click "Markdown Toggle", *Markdown Here* will check if there are converted blocks anywhere in the message and revert them. If there no converted blocks are found, it will convert the entire email.
-
-### Options
-
-The *Markdown Here* Options page can be accessed via the Chrome, Firefox, or Thunderbird extensions list. The available options include:
-
-* Styling modifications for the rendered Markdown.
-* Syntax highlighting theme selection and modification.
-* TeX math formulae processing enabling and customization.
-* What the hotkey should be.
-
-For Chrome and Firefox, any changes made in the *Markdown Here* Options are automatically synchronized between your other installations of that browser (if you have the sync feature enabled in the browser).
-
-![screenshot of options](https://raw.githubusercontent.com/adam-p/markdown-here/master/store-assets/markdown-here-chrome-options-1.gimp.png)
-
-
-## Troubleshooting
-
-See the [Troubleshooting wiki page](https://github.com/adam-p/markdown-here/wiki/Troubleshooting).
-
-
-## Compatibility
-
-See the [Compatibility wiki page](https://github.com/adam-p/markdown-here/wiki/Compatibility).
-
-
-## Notes and Miscellaneous
-
-* *Markdown Here* uses [Github Flavored Markdown](https://github.github.com/gfm/), with the limitation that GFM special links are not supported ([issue #11](https://github.com/adam-p/markdown-here/issues/11)); nor will they be, as MDH is not Github-specific.
-
-* Available languages for syntax highlighting (and the way they should be written in the fenced code block) can be seen on the [highlight.js demo page](https://highlightjs.org/demo).
-
-* Images embedded inline in your Markdown will be retained when you "Markdown Toggle". Gmail allows you to put images inline in your email -- this can be much easier than referencing an external image.
-
-* Email signatures are automatically excluded from conversion. Specifically, anything after the semi-standard `'-- '` (note the trailing space) is left alone.
-  * Note that Hotmail and Yahoo do *not* automatically add the `'-- '` to signatures, so you have to add it yourself.
-
-* The "Markdown Toggle" menu item shows up for more element types than it can correctly render. This is intended to help people realize that they're not using a rich editor. Otherwise they just don't see the menu item and don't know why.
-
-* Styling:
-  * The use of browser-specific styles (-moz-, -webkit-) should be avoided. If used, they may not render correctly for people reading the email in a different browser from the one where the email was sent.
-  * The use of state-dependent styles (like `a:hover`) don't work because they don't match at the time the styles are made explicit. (In email, styles must be explicitly applied to all elements -- stylesheets get stripped.)
-
-* For more tweaky features, visit the [Tips and Tricks](https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks) section.
-
-## Building the Extension Bundles
-
-```
-cd utils
-node build.js
+```sh
+node --test test/*.test.js
+CHROME_BIN=google-chrome node test/browser-smoke.js
+python3 utils/build_release.py
 ```
 
-### Chrome, Opera, and Firefox (WebExtension) extension
+The browser test runs the content scripts against a local sample conversation with simulated extension APIs. It requires no Gmail account. The build places the unsigned Firefox XPI, Chromium ZIP and `SHA256SUMS.txt` in `dist/`. Each archive has a root manifest and a browser-specific background entry point.
 
-Create a file with a `.zip` extension containing these files and directories:
+### GitHub Actions
 
-```
-manifest.json
-common/
-chrome/
-_locales
-```
+Enable Actions on this fork if necessary. The [release workflow](.github/workflows/release.yml) tests and builds on pushes that change extension, test, build or workflow files. **Actions → Build unsigned extensions → Run workflow** also builds downloadable artifacts once the workflow is on the default branch.
 
-## Next Steps
+To publish a GitHub release, push a `v` tag matching the version in `src/manifest.json`, for example `v2.17.0`. A mismatched tag fails the build. Only a matching tag push runs the publishing job. The release includes the two packages, their SHA-256 checksums and [installation instructions](utils/INSTALL.md).
 
-See the [issues list](https://github.com/adam-p/markdown-here/issues) and the [Notes Wiki](https://github.com/adam-p/markdown-here/wiki/Development-Notes). All ideas, bugs, plans, complaints, and dreams will end up in one of those two places.
+## Credits and license
 
-Feel free to create a feature request issue if what you want isn't already there. If you'd prefer a less formal approach to floating an idea, post to our [GitHub Discussions](https://github.com/adam-p/markdown-here/discussions).
+Adam Pritchard created Markdown Here. The extension uses [Marked](https://github.com/markedjs/marked), [highlight.js](https://github.com/highlightjs/highlight.js), [jsHtmlToText](https://github.com/mtrimpe/jsHtmlToText) and [DOMPurify](https://github.com/cure53/DOMPurify).
 
-It also takes a fair bit of work to stay up-to-date with the latest changes in all the applications and web sites where Markdown Here works.
-
-## Credits
-
-*Markdown Here* was coded on the shoulders of giants.
-
-* Markdown-to-HTML: [chjj/marked](https://github.com/chjj/marked)
-* Syntax highlighting: [isagalaev/highlight.js](https://github.com/isagalaev/highlight.js)
-* HTML-to-text: [mtrimpe/jsHtmlToText](https://github.com/mtrimpe/jsHtmlToText)
-
-## Feedback
-
-All bugs, feature requests, pull requests, feedback, etc., are welcome. [Create an issue](https://github.com/adam-p/markdown-here/issues). Or [post to out GitHub Discussions](https://github.com/adam-p/markdown-here/discussions).
-
-## License
-
-### Code
-
-MIT License: https://adampritchard.mit-license.org/ or see [the `LICENSE` file](https://github.com/adam-p/markdown-here/blob/master/LICENSE).
-
-### Logo
-
-Copyright 2015, [Austin Anderson](https://www.angerson.org/). Licensed to Markdown Here under the [MDH contributor license agreement](https://github.com/adam-p/markdown-here/blob/master/CLA-individual.md).
-
-### Other images
-
-[Creative Commons Attribution 3.0 Unported (CC BY 3.0) License](https://creativecommons.org/licenses/by/3.0/)
-
----
-
-![Dos Equis man says](https://raw.github.com/adam-p/markdown-here/master/store-assets/dos-equis-MDH.jpg)
+- The extension code is covered by the [MIT License](LICENSE).
+- Logo copyright 2015 [Austin Anderson](https://www.angerson.org/), licensed to Markdown Here under the [contributor license agreement](CLA-individual.md).
+- Other images are licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

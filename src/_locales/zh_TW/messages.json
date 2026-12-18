@@ -72,9 +72,6 @@
     "message": "進階選項及其它",
     "description": "A section title"
   },
-  "options_page__advanced_usage": {
-    "message": "如果要查看更多資訊和用法，參見 <a href=\"https://github.com/adam-p/markdown-here\" target=\"_blank\">Markdown Here專案首頁</a>. 你會在下方看到選項。"
-  },
   "options_page__basic_usage": {
     "message": "基本用法"
   },
@@ -86,44 +83,8 @@
     "message": "在你的電子郵件上右鍵點擊然後點選\"Markdown切換\". (或者點擊工具列上的<img src=\"images/icon16.png\"/>按鈕。<span class=\"hotkey-error-hide\"> 也可以試試快捷鍵 <code class=\"hotkey-current\">Alt+Shift+M</code></span></span>)",
     "description": "A step in the basic usage instructions"
   },
-  "options_page__contributing_1": {
-    "message": "<strong>如果你曾經在電子郵件上使用程式碼區塊，你就可以幫助Markdown Here做的更好.</strong> <a href=\"https://github.com/adam-p/markdown-here/blob/master/CONTRIBUTING.md\" target=\"_blank\">CONTRIBUTING.md</a>"
-  },
-  "options_page__contributing_2": {
-    "message": "幫助翻譯Markdown Here。<a href=\"https://github.com/adam-p/markdown-here/blob/master/CONTRIBUTING.md#translation\" target=\"_blank\">歡迎翻譯。</a>"
-  },
-  "options_page__contributing_title": {
-    "message": "貢獻",
-    "description": "A section title"
-  },
-  "options_page__donate_plea_1": {
-    "message": "當你覺得Markdown Here非常貼心，請幫我買一些花給我妻子，讓她不會抱怨我花太多時間在開發這個東西。<strong>感謝你！</strong>"
-  },
-  "options_page__donate_plea_2": {
-    "message": "<strong>幫助Markdown Here變的更好！</strong>"
-  },
-  "options_page__donate_plea_3": {
-    "message": "<strong>支援Markdown Here的發展！</strong>"
-  },
-  "options_page__donate_plea_4": {
-    "message": "你知道是什麼幫助Markdown Here在Chrome、Firefox、Thunderbird、Safari、Opera、Gmail、Yahoo、Hotmail、Blogger、Evernote……等等嗎？<strong>咖啡！</strong>"
-  },
-  "options_page__footer_1": {
-    "message": "<em>Markdown Here</em> 是開源的。要詢問，回報錯誤，請求新功能，或參與開發，請見<a target=\"_blank\" href=\"https://github.com/adam-p/markdown-here\">Github專案首頁</a>或<a target=\"_blank\" href=\"https://groups.google.com/forum/?fromgroups=#!forum/markdown-here\">\"markdown-here\" Google Group</a>.",
-    "description": "part of the page footer text"
-  },
-  "options_page__footer_2": {
-    "message": "由<a target=\"_blank\" href=\"http://adam-p.github.com/\">Adam Pritchard</a>建立。",
-    "description": "part of the page footer text"
-  },
-  "options_page__forgot_to_render_1": {
-    "message": "目前只支持Gmail網頁版和Thunderbird (還有Postbox 和 Icedove)。"
-  },
   "options_page__forgot_to_render_2": {
     "message": "當你傳送電子郵件時, 這個選項會檢查郵件內容是不是未算繪的Markdown。這可能會干擾你正常傳送郵件。"
-  },
-  "options_page__forgot_to_render_3": {
-    "message": "如果你停用了此選項, <em>請</em>告知我為什麼和如何做更好。<a href=\"https://groups.google.com/forum/#!forum/markdown-here\" target=\"_blank\">在\"markdown-here\" Google Group 中發文</a>或是<a href=\"https://github.com/adam-p/markdown-here/issues\" target=\"_blank\">在Github專案建立issue</a>。謝謝。"
   },
   "options_page__forgot_to_render_label": {
     "message": "<b>啟用 \"忘記算繪\" 檢查。</b>",
@@ -133,14 +94,11 @@
     "message": "<b>啟用GFM換行。</b>",
     "description": "Label for the checkbox that enables the support of 'Github-flavored Markdown' line breaks."
   },
-  "options_page__ghdiscussions": {
-    "message": "Ask a question or start a conversation in <a href=\"https://github.com/adam-p/markdown-here/discussions\" target=\"_blank\">Markdown Here's GitHub Discussions</a>."
-  },
   "options_page__header_anchors_enabled_1": {
-    "message": "如果你想產生大綱或其他內部鍊結，這會很有用。<a href=\"https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks#wiki-header-anchors\" target=\"_blank\">在MDH wiki中查看如何使用。</a>"
+    "message": "如果你想產生大綱或其他內部鍊結，這會很有用。"
   },
   "options_page__header_anchors_enabled_2": {
-    "message": "預設停用，因為它會<a href=\"https://github.com/adam-p/markdown-here/issues/155\" target=\"_blank\">在Thunderbird產生視覺干擾</a>。(而且大多數人用不到。)"
+    "message": "預設停用，因為它會在Thunderbird產生視覺干擾。(而且大多數人用不到。)"
   },
   "options_page__header_anchors_enabled_label": {
     "message": "<b>自動產生標題錨點。</b>",
@@ -189,12 +147,6 @@
     "message": "Markdown切換",
     "description": "button text for Markdown Toggle button"
   },
-  "options_page__mdh_wiki": {
-    "message": "訪問 <a href=\"https://github.com/adam-p/markdown-here/wiki\" target=\"_blank\">Markdown Here wiki</a> 以查看 <a href=\"https://github.com/adam-p/markdown-here/wiki/Compatibility\" target=\"_blank\">MDH適用的服務</a> 以及更多 <a href=\"https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks\" target=\"_blank\">使用提示和竅門</a>。"
-  },
-  "options_page__next_steps": {
-    "message": "如果你對Markdown Here的未來發展感興趣，查看 <a href=\"https://github.com/adam-p/markdown-here#next-steps\" target=\"_blank\">README的Next Steps部分</a>。"
-  },
   "options_page__note_default_client_styles": {
     "message": "一些電子郵件編輯器和瀏覽器會加入自己的樣式。這裡可能顯示不出來。"
   },
@@ -220,7 +172,7 @@
     "description": "A step in the basic usage instructions"
   },
   "options_page__preview_markdown": {
-    "message": "```javascript<br>\nfunction syntaxHighlighting() {<br>\n&nbsp; var n = 33;<br>\n&nbsp; var s = \"hello, こんにちは\";<br>\n&nbsp; console.log(s);<br>\n}<br>\n```<br>\n<br>\n* plain<br>\n* *emphasis*<br>\n&nbsp; * **strong emphasis**<br>\n&nbsp; &nbsp; * ~~strikethrough~~<br>\n* `inline code`<br>\n<br>\n1. Numbered list<br>\n&nbsp;&nbsp;&nbsp;1. Numbered sub-list<br>\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>\n2. [Link](https://www.google.com)<br>\n<br>\n<br>\nAn image: ![Markdown Here logo](https://raw.githubusercontent.com/adam-p/markdown-here/master/src/common/images/icon24.png)\n<br>\n<br>\n> Block quote.&nbsp; <br>\n> *With* **some** `markdown`.<br>\n<br>\nIf **TeX Math** support is enabled, this is the quadratic equation:&nbsp;<br>\n$$-b \\pm \\sqrt{b^2 - 4ac} \\over 2a$$<br>\n<br>\n# Header 1<br>\n## Header 2<br>\n### Header 3<br>\n#### Header 4<br>\n##### Header 5<br>\n###### Header 6<br>\n&nbsp; <br>\n| Tables        | Are           | Cool  |<br>\n| ------------- |:-------------:| -----:|<br>\n| column 3 is   | right-aligned | $$1600 |<br>\n| column 2 is   | centered      |   $$12 |<br>\n| zebra stripes | are neat      |    $$1 |<br>\n<br>\nHere's a horizontal rule:<br>\n<br>\n---<br>\n<br>\n```<br>\ncode block<br>\nwith no highlighting<br>\n```<br>\n<br>\n",
+    "message": "```javascript<br>\nfunction syntaxHighlighting() {<br>\n&nbsp; var n = 33;<br>\n&nbsp; var s = \"hello, こんにちは\";<br>\n&nbsp; console.log(s);<br>\n}<br>\n```<br>\n<br>\n* plain<br>\n* *emphasis*<br>\n&nbsp; * **strong emphasis**<br>\n&nbsp; &nbsp; * ~~strikethrough~~<br>\n* `inline code`<br>\n<br>\n1. Numbered list<br>\n&nbsp;&nbsp;&nbsp;1. Numbered sub-list<br>\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>\n2. [Link](https://github.com/BlohoJo/markdown-here-with-viewing-mode)<br>\n<br>\n<br>\nAn image: ![Markdown Here logo](images/icon24.png)\n<br>\n<br>\n> Block quote.&nbsp; <br>\n> *With* **some** `markdown`.<br>\n<br>\nIf **TeX Math** support is enabled, this is the quadratic equation:&nbsp;<br>\n$$-b \\pm \\sqrt{b^2 - 4ac} \\over 2a$$<br>\n<br>\n# Header 1<br>\n## Header 2<br>\n### Header 3<br>\n#### Header 4<br>\n##### Header 5<br>\n###### Header 6<br>\n&nbsp; <br>\n| Tables        | Are           | Cool  |<br>\n| ------------- |:-------------:| -----:|<br>\n| column 3 is   | right-aligned | $$1600 |<br>\n| column 2 is   | centered      |   $$12 |<br>\n| zebra stripes | are neat      |    $$1 |<br>\n<br>\nHere's a horizontal rule:<br>\n<br>\n---<br>\n<br>\n```<br>\ncode block<br>\nwith no highlighting<br>\n```<br>\n<br>\n",
     "description": "This doesn't need to be translated, unless you want to make it more relevant to your language. The raw Markdown used for previewing user styling changes. Also shows users what can be done with Markdown. Please note that the double dollar signs ($$) are needed to make a single dollar sign in the application."
   },
   "options_page__preview_title": {
@@ -239,9 +191,6 @@
     "message": "恢復預設",
     "description": "text on button to reset Primary Styling CSS"
   },
-  "options_page__resources_cheatsheet_link": {
-    "message": "如果你剛開始接觸Markdown， <a href=\"https://github.com/adam-p/markdown-here/wiki/Markdown-Here-Cheatsheet\" target=\"_blank\">Markdown Here Cheatsheet</a> 是本不錯的入門手冊。"
-  },
   "options_page__resources_title": {
     "message": "資源和鍊結",
     "description": "A section title"
@@ -258,9 +207,6 @@
     "message": "主題：",
     "description": "label for the syntax highlighting theme combox box"
   },
-  "options_page__tex_math_codecogs_customization_2": {
-    "message": "For render customization options, see the <a href=\"https://editor.codecogs.com/docs/4-LaTeX_rendering.php\" target=\"_blank\">CodeCogs documentation</a> for this service."
-  },
   "options_page__tex_math_codecogs_privacy_issue_1": {
     "message": "To generate the image for the formula, a request is sent to CodeCogs. That effectively means that you are sharing your formula with CodeCogs. It also means that recipients of your message will be making a request to CodeCogs to have the image rendered.",
     "description": "one of the TeX math privacy concerns"
@@ -268,9 +214,6 @@
   "options_page__tex_math_customization_1": {
     "message": "如果啟用此功能，錢幣符號之間的文字 — <code>$$</code> — 將被解釋為數學公式。例如，<code>$$\\Delta$$</code>將算繪為一個delta符號。",
     "description": "Note: Double dollar signs ($$) are necessary to get a single dollar sign."
-  },
-  "options_page__tex_math_customization_3": {
-    "message": "用於建立TeX公式的一個很好的資源是 <a href=\"https://www.codecogs.com/latex/about.php\" target=\"_blank\">codecogs公式編輯器</a>。"
   },
   "options_page__tex_math_customization_4": {
     "message": "公式會被轉換為圖片,所以收件人必須啟用圖像顯示才能看到算繪後公式。"

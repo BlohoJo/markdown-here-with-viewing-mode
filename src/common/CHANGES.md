@@ -1,6 +1,14 @@
 Change Log
 ==========
 
+2026-12-17: v2.17.0
+-------------------
+
+* This independent fork adds a reversible preview for received messages in Gmail. Right-click inside the message or click its body and use the toolbar button.
+* Select Viewing Only, Composing Only, or Both Viewing and Composing (the default) in Options.
+* The fork requests Gmail access to identify the clicked message. Previews stay local and omit external images and math requests.
+* Support links point to the fork. Both donation options continue to support the original author, Adam Pritchard.
+
 2025-07-10: v2.16.0
 -------------------
 

@@ -37,6 +37,28 @@ MIT License : https://adampritchard.mit-license.org/
     line-height: 48px;
   }
 
+  .toggle-settings {
+    margin: 1em 10px 0;
+    border-left: 4px solid #510E79;
+    border-radius: 5px;
+    background: #F6EFFA;
+    padding: 1em;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .6em 1em;
+  }
+
+  #toggle-mode {
+    font: inherit;
+    padding: .35em .5em;
+    max-width: 100%;
+  }
+
+  #toggle-save-error {
+    color: #9A2020;
+  }
+
   img.text-align {
     vertical-align: middle;
   }
@@ -179,12 +201,6 @@ MIT License : https://adampritchard.mit-license.org/
     font: inherit;
   }
 
-  footer {
-    margin: 1em auto;
-    max-width: 700px;
-    text-align: center;
-  }
-
   textarea {
     font-family: Consolas, Inconsolata, Courier, monospace;
   }
@@ -269,10 +285,6 @@ MIT License : https://adampritchard.mit-license.org/
     margin: 0.5em;
   }
 
-  .donate-plea-hidden {
-    display: none;
-  }
-
   input[type="checkbox"], input[type="checkbox"] + label {
     cursor: pointer;
   }
@@ -325,14 +337,31 @@ MIT License : https://adampritchard.mit-license.org/
       <img class="text-align" src="images/icon96.png"/>
       <span data-i18n="page_title">Markdown Here Options</span>
     </h1>
+    <p data-i18n="fork_notice">This is an independent fork of Markdown Here, originally created by Adam Pritchard.</p>
   </header>
+
+  <div class="toggle-settings">
+    <label class="section-title" for="toggle-mode" data-i18n="toggle_mode">Toggle Mode</label>
+    <select id="toggle-mode" aria-describedby="toggle-help" disabled>
+      <option value="viewing" data-i18n="toggle_viewing">Viewing Only</option>
+      <option value="composing" data-i18n="toggle_composing">Composing Only</option>
+      <option value="both" data-i18n="toggle_both" selected>Both Viewing and Composing</option>
+    </select>
+    <span id="toggle-help" data-i18n="toggle_help">Viewing works in Gmail. Composing works in supported rich-text editors.</span>
+    <span id="toggle-save-error" role="alert" data-i18n="toggle_save_error" hidden>Could not save Toggle Mode. Please try again.</span>
+  </div>
 
   <div class="horiz-groupset">
     <div id="usage" class="control-group">
       <div class="section-title" data-i18n="basic_usage">
         Basic Usage
       </div>
+      <p data-i18n="viewing_usage">
+        To read a Gmail message, right-click inside the message and choose <strong>Toggle Markdown in Gmail message</strong>,
+        or click inside the message and use the toolbar button. Toggle again to restore the original.
+      </p>
       <div>
+        <strong data-i18n="composing_usage">To compose a message</strong>
         <ol>
           <li data-i18n="pin_extension_button">
             Click the "Extensions" button on your toolbar, then pin the Markdown Here button.
@@ -370,30 +399,22 @@ MIT License : https://adampritchard.mit-license.org/
       </div>
       <div>
         <ul>
-          <li data-i18n="resources_cheatsheet_link">
-            If you're new to Markdown, the <a href="https://github.com/adam-p/markdown-here/wiki/Markdown-Here-Cheatsheet" target="_blank">Markdown Here Cheatsheet</a> will make you a pro-star.
+          <li>
+            <a href="https://github.com/BlohoJo/markdown-here-with-viewing-mode" target="_blank" rel="noopener" data-i18n="fork_support">
+              For help with this version, please use the fork’s GitHub project.
+            </a>
           </li>
-          <li data-i18n="advanced_usage">
-            For lots more info and advanced usage, see the <a href="https://github.com/adam-p/markdown-here" target="_blank">Markdown Here project page</a>. You should also explore the options below.
-          </li>
-          <li data-i18n="ghdiscussions">
-            Ask a question or start a conversation in <a href="https://github.com/adam-p/markdown-here/discussions" target="_blank">Markdown Here's GitHub Discussions</a>
-          </li>
-          <li data-i18n="mdh_wiki">
-            Visit the <a href="https://github.com/adam-p/markdown-here/wiki" target="_blank">Markdown Here wiki</a> for info about <a href="https://github.com/adam-p/markdown-here/wiki/Compatibility" target="_blank">where else MDH works</a> and more <a href="https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks" target="_blank">tips and tricks</a>.
-          </li>
-          <li data-i18n="next_steps">
-            If you're interested in what the future holds for Markdown Here, check out the <a href="https://github.com/adam-p/markdown-here#next-steps" target="_blank">Next Steps section</a> of the README.
+          <li>
+            <a href="https://github.com/BlohoJo/markdown-here-with-viewing-mode/releases" target="_blank" rel="noopener" data-i18n="fork_releases">
+              Releases and installation instructions
+            </a>
           </li>
         </ul>
 
         <hr class="padded"/>
 
         <div>
-          <span class="donate-plea donate-plea-hidden" id="dp1" data-i18n="donate_plea_1">Once you decide Markdown Here is pretty sweet, please help me to buy some flowers for my wife so she's not too upset about how much time I spend working on it. <strong>Thank you!</strong></span>
-          <span class="donate-plea donate-plea-hidden" id="dp2" data-i18n="donate_plea_2"><strong>Help make Markdown Here better!</strong></span>
-          <span class="donate-plea donate-plea-hidden" id="dp3" data-i18n="donate_plea_3"><strong>Help support the development of Markdown Here!</strong></span>
-          <span class="donate-plea donate-plea-hidden" id="dp4" data-i18n="donate_plea_4">You know what makes it easier to keep Markdown Here working on Chrome, Firefox, Thunderbird, Opera, Gmail, Yahoo, Hotmail, Blogger, Evernote, etc.? <strong>Coffee!</strong></span>
+          <strong data-i18n="fork_donate">Both donation options support Adam Pritchard, the original author.</strong>
 
           <div id="donate-buttons">
             <form style="display:inline" action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
@@ -505,12 +526,6 @@ MIT License : https://adampritchard.mit-license.org/
               <li data-i18n="tex_math_customization_1">
                 If this feature is enabled, text between dollar signs — <code>$</code> — will be interpreted as mathematical formulae. For example, <code>$\Delta$</code> would be rendered as a delta symbol.
               </li>
-              <li data-i18n="tex_math_codecogs_customization_2">
-                For render customization options, see the <a href="https://editor.codecogs.com/docs/4-LaTeX_rendering.php" target="_blank">CodeCogs documentation</a> for this service.
-              </li>
-              <li data-i18n="tex_math_customization_3">
-                A good resource for creating TeX formulae is the <a href="https://editor.codecogs.com/" target="_blank">CodeCogs Equation Editor</a>.
-              </li>
               <li data-i18n="tex_math_customization_4">
                 Formulae are rendered to images, so email recipients will have to enable images to be shown to see the rendering.
               </li>
@@ -544,14 +559,9 @@ MIT License : https://adampritchard.mit-license.org/
             <b>Enable "forgot-to-render" check.</b>
           </label>
           <div class="extra-description">
-            <p data-i18n="forgot_to_render_1">
-              Currently only supported in Gmail and Thunderbird. If enabled, expect a prompt asking you to give MDH permission to access mail.google.com.
-            </p>
+            <p data-i18n="forgot_to_render_mode">This check is paused in Viewing Only mode.</p>
             <p data-i18n="forgot_to_render_2">
               When you send an email, this checks the content to see if it looks like you wrote it in Markdown, but forgot to render it (i.e., click "Markdown Toggle") before sending. This may need to be disabled if it interferes with your ability to send email.
-            </p>
-            <p data-i18n="forgot_to_render_4">
-              If this feature stops working for you, please let us know by posting in our <a href="https://github.com/adam-p/markdown-here/discussions" target="_blank">GitHub Discussions</a> or by <a href="https://github.com/adam-p/markdown-here/issues" target="_blank">creating an issue</a>. (Hooking into the email sending web UI is brittle and will sometimes break. Letting us know when that happens is useful and appreciated.)
             </p>
           </div>
         </div>
@@ -563,10 +573,10 @@ MIT License : https://adampritchard.mit-license.org/
           </label>
           <div class="extra-description">
             <p data-i18n="header_anchors_enabled_1">
-              This is great if you want to put a table of contents or other internal links into your content. <a href="https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks#wiki-header-anchors" target="_blank">Learn about how to use it in the MDH wiki.</a>
+              This is great if you want to put a table of contents or other internal links into your content.
             </p>
             <p data-i18n="header_anchors_enabled_2">
-              It's disabled by default because it <a href="https://github.com/adam-p/markdown-here/issues/155" target="_blank">creates visual noise in Thunderbird</a>. (And most people probably won't use the feature.)
+              It's disabled by default because it creates visual noise in Thunderbird. (And most people probably won't use the feature.)
             </p>
           </div>
         </div>
@@ -608,38 +618,9 @@ MIT License : https://adampritchard.mit-license.org/
     </div>
   </div>
 
-  <div id="extra-options-container">
-    <div class="horiz-groupset">
-
-      <div class="control-group">
-        <div class="section-title" data-i18n="contributing_title">
-          Contributing
-        </div>
-        <div>
-          <p data-i18n="contributing_1">
-            <strong>If you have ever put a code block into an email, then you can help make Markdown Here better.</strong> <a href="https://github.com/adam-p/markdown-here/blob/master/CONTRIBUTING.md" target="_blank">CONTRIBUTING.md</a>
-          </p>
-          <p data-i18n="contributing_2">
-            Help make Markdown Here available in your language. <a href="https://github.com/adam-p/markdown-here/blob/master/CONTRIBUTING.md#translation" target="_blank">Translations are welcome.</a>
-          </p>
-        </div>
-      </div>
-
-    </div><!-- /.horiz-groupset -->
-  </div><!-- /#extra-options-container -->
-
-  <footer>
-    <p data-i18n="footer_1">
-      <em>Markdown Here</em> is open source. To ask questions, report bugs, request features, or contribute, visit the <a target="_blank" href="https://github.com/adam-p/markdown-here">GitHub project page</a> and <a target="_blank" href="https://github.com/adam-p/markdown-here/issues">create an issue</a> or <a target="_blank" href="https://github.com/adam-p/markdown-here/discussions">participate in Discussions</a>.
-    </p>
-    <p data-i18n="footer_2">
-      Created by <a target="_blank" href="https://adam-p.github.io/">Adam Pritchard</a>.
-    </p>
-  </footer>
-
   <div id="tests-link"><a href="./test/index.html"><img title="Run tests" src="images/icon16.png"/></a></div>
 
-  <div id="saved-msg" data-i18n="changes_saved">Changes saved</div>
+  <div id="saved-msg" role="status" data-i18n="changes_saved">Changes saved</div>
 
   <script src="jsHtmlToText.js"></script>
   <script src="marked.js"></script>

@@ -1,12 +1,23 @@
-# Privacy Policy
+# Privacy
 
-The _Markdown Here_ browser extension strictly does one thing: Allows users to convert Markdown to HTML inside a rich edit control. Not one thing else.
+Markdown Here with Viewing Mode renders Markdown locally in your browser. The extension has no analytics or message archive. It stores preferences, such as the toggle mode, CSS and highlighting theme, in browser extension storage. The browser may sync those preferences if you enable sync.
 
-This means that:
-- It collects no user or usage data.
-- It does not read or modify any part of any site besides the contents of the focused edit control, and only when the user tells it to do so.
-- It makes no external requests at all. All rendering is done locally.
+## Reading Gmail
 
-## Optional third-party: LaTeX image rendering service
+The fork requests access to `https://mail.google.com/*` so it can identify the message you click or right-click before the browser opens the extension menu. The listener remembers the clicked element in the tab. It does not scan your inbox or automatically convert incoming messages.
 
-If you choose to use _Markdown Here_'s LaTeX math rendering feature, the contents of your math equations will be sent to a third party to create the image containing your math. (That image is created at the time that the browser displays it, which is usually when the image element is inserted into the page). By default that third-party service is [CodeCodgs](https://www.codecogs.com/pages/agreements/privacy_policy.php) although [other services](https://github.com/adam-p/markdown-here/wiki/Tips-and-Tricks#tex) may be used.
+When you ask for a preview, the extension sends the visible text of the selected message body to its own background renderer in the browser. A temporary preview hides the original body. Toggling again restores it. Previewing does not save a modified message to Gmail or transmit message content to the extension developer.
+
+The viewer escapes HTML, filters the rendered output and suppresses Markdown images and third-party math rendering. Following links opens their destinations. These protections apply to the preview. Gmail may already have loaded resources in the original message.
+
+## Composing
+
+On other sites the extension uses temporary access to the active tab when you invoke it. In a rich-text editor, it converts your selection or draft and embeds the source in the rendered block so that you can revert it. The embedded source can travel with the message. Remove sensitive text before rendering and sending.
+
+The optional forgot-to-render reminder checks draft text locally when you attempt to send. It is disabled by default and paused in Viewing Only mode.
+
+A draft may load images you include. If you enable TeX rendering for drafts, the configured image service receives the equation when the browser displays it. The default service is [CodeCogs](https://www.codecogs.com/pages/agreements/privacy_policy.php). Custom CSS or image templates can also reference remote resources.
+
+## Donations
+
+The Options page retains the original author’s PayPal form, including its PayPal-hosted pixel, and the original other-donation link. These external sites have their own privacy policies.

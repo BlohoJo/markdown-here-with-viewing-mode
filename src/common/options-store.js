@@ -11,6 +11,7 @@
 
 // Common defaults
 const DEFAULTS = {
+  'toggle-mode': 'both',
   'math-enabled': false,
   'math-value': '<img src="https://latex.codecogs.com/png.image?\\dpi{120}\\inline&space;{urlmathcode}" alt="{mathcode}">',
   // When we switched to the new permissions model, we needed users to re-enable the
@@ -108,6 +109,12 @@ var ChromeOptionsStore = {
     });
   },
 
+  // This short value never needs chunking. Replace it in a single write so
+  // open tabs don't briefly switch back to 'both' between remove and set.
+  setToggleMode: function(mode, callback) {
+    this._storageSet({ 'toggle-mode': mode }, callback);
+  },
+
   remove: function(arrayOfKeys, callback) {
     var that = this;
     if (typeof(arrayOfKeys) === 'string') {
@@ -118,6 +125,7 @@ var ChromeOptionsStore = {
 
   // The default values or URLs for our various options.
   defaults: {
+    'toggle-mode': DEFAULTS['toggle-mode'],
     'main-css': {'__defaultFromFile__': '/common/default.css', '__dataType__': 'text'},
     'syntax-css': {'__defaultFromFile__': '/common/highlightjs/styles/github.css', '__dataType__': 'text'},
     'math-enabled': DEFAULTS['math-enabled'],
@@ -261,6 +269,10 @@ this.OptionsStore = ChromeOptionsStore;
 
 this.OptionsStore._fillDefaults = function(prefsObj, callback) {
   var that = this;
+
+  if (!['viewing', 'composing', 'both'].includes(prefsObj['toggle-mode'])) {
+    prefsObj['toggle-mode'] = that.defaults['toggle-mode'];
+  }
 
   // Upgrade the object, if necessary.
   // Motivation: Our default for the LaTeX renderer used to be Google Charts API. Google

@@ -59,11 +59,16 @@ function fnameMatch(fpath, inputArray) {
 
 // Add a file to the extension zip
 function addBuildFile(platformName, zip, fullPath, zipPath) {
-  if (platformName === CHROME_PLATFORM && manifestJsonFileRegex.test(fullPath)) {
-    // Remove the Firefox-specific stuff from manifest.json when building for Chrome.
-    let fileContents = fs.readFileSync(fullPath, {encoding: 'utf8'});
-    fileContents = fileContents.replace(/,"browser_specific_settings":[^{]*{[^{]*{[^}]*}[^}]*}/m, '');
-    zip.append(fileContents, { name: zipPath });
+  if (manifestJsonFileRegex.test(fullPath)) {
+    const manifest = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+    delete manifest.action.browser_style;
+    if (platformName === CHROME_PLATFORM) {
+      delete manifest.browser_specific_settings;
+      delete manifest.background.page;
+    } else {
+      delete manifest.background.service_worker;
+    }
+    zip.append(JSON.stringify(manifest, null, 2), { name: zipPath });
   }
   else {
     zip.file(fullPath, { name: zipPath });

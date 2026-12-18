@@ -5,7 +5,7 @@
 
 "use strict";
 
-/*global chrome:false, OptionsStore:false, MarkdownRender:false,
+/*global chrome:false, browser:false, OptionsStore:false, MarkdownRender:false,
   marked:false, hljs:false, Utils:false, CommonLogic:false, ContentPermissions:false */
 /*jshint devel:true, browser:true*/
 
@@ -44,6 +44,20 @@ if (!backgroundPage) {
 // on global variables to store state, and we must be mindful about how we handle
 // messages.
 
+const COMPOSE_MENU = 'markdown-here-context-menu';
+const VIEW_MENU = 'markdown-here-gmail-view';
+
+function updateMenuMode() {
+  OptionsStore.get(prefs => {
+    chrome.contextMenus.update(COMPOSE_MENU, {visible: prefs['toggle-mode'] !== 'viewing'});
+    chrome.contextMenus.update(VIEW_MENU, {visible: prefs['toggle-mode'] !== 'composing'});
+  });
+}
+
+chrome.storage.onChanged.addListener(changes => {
+  if (changes['toggle-mode']) updateMenuMode();
+});
+
 // For the background page, this listener is added once and remains active for the browser
 // session; for the service worker, this listener is added every time the service worker
 // is loaded, and is torn down when the service worker is torn down.
@@ -55,10 +69,16 @@ chrome.runtime.onInstalled.addListener((details) => {
   // Create the context menu that will signal our main code.
   // This must be called only once, when installed or updated, so we do it here.
   chrome.contextMenus.create({
-    id: 'markdown-here-context-menu',
+    id: COMPOSE_MENU,
     contexts: ['editable'],
     title: Utils.getMessage('context_menu_item')
   });
+  chrome.contextMenus.create({
+    id: VIEW_MENU,
+    contexts: ['page', 'selection', 'link', 'image'],
+    documentUrlPatterns: ['https://mail.google.com/*'],
+    title: Utils.getMessage('viewing_menu_item')
+  }, updateMenuMode);
 
   // Note: If we find that the upgrade info page opens too often, we may
   // need to add delays. See: https://github.com/adam-p/markdown-here/issues/119
@@ -100,7 +120,9 @@ function upgradeCheck() {
 
 // Handle context menu clicks.
 chrome.contextMenus.onClicked.addListener(async function(info, tab) {
-  await handleActionClick(tab, info);
+  if (info.menuItemId === COMPOSE_MENU || info.menuItemId === VIEW_MENU) {
+    await handleActionClick(tab, info);
+  }
 });
 
 // Handle rendering requests from the content script. Note that incoming messages will
@@ -114,16 +136,23 @@ chrome.runtime.onMessage.addListener(function(request, sender, responseCallback)
     return false;
   }
 
-  if (request.action === 'render') {
+  if (request.action === 'render' || request.action === 'render-view') {
+    const viewing = request.action === 'render-view';
     OptionsStore.get(function(prefs) {
-      responseCallback({
-        html: MarkdownRender.markdownRender(
-          request.mdText,
-          prefs,
-          marked,
-          hljs),
-        css: (prefs['main-css'] + prefs['syntax-css'])
-      });
+      if ((viewing && prefs['toggle-mode'] === 'composing') ||
+          (!viewing && request.draft && prefs['toggle-mode'] === 'viewing')) {
+        responseCallback(null);
+        return;
+      }
+      try {
+        responseCallback({
+          html: MarkdownRender.markdownRender(request.mdText, prefs, marked, hljs, viewing),
+          css: prefs['main-css'] + '\n' + prefs['syntax-css']
+        });
+      } catch (e) {
+        // A parser failure must leave the original message untouched.
+        responseCallback(null);
+      }
     });
     return true;
   }
@@ -197,11 +226,14 @@ async function handleActionClick(tab, info = undefined) {
     return false;
   }
 
-  // Send the toggle message
-  chrome.tabs.sendMessage(tab.id, {
-    action: 'button-click',
-    info: info
-   });
+  // Read the current mode for every action, even in long-lived Gmail tabs.
+  OptionsStore.get(prefs => {
+    chrome.tabs.sendMessage(tab.id, {
+      action: 'button-click',
+      mode: prefs['toggle-mode'],
+      intent: !info ? 'toolbar' : info.menuItemId === VIEW_MENU ? 'viewing' : 'composing'
+    });
+  });
 
   return true;
 }
@@ -216,46 +248,36 @@ const Injector = {
     '/common/marked.js',
     '/common/mdh-html-to-text.js',
     '/common/markdown-here.js',
+    '/chrome/gmail-target.js',
+    '/chrome/gmail-view.js',
     '/chrome/contentscript.js'
   ],
 
-  // Check if scripts are already injected in a tab and mark that they are. we do these
-  // in one step to minimize the potential for race conditions, where there's an attempt
-  // to inject the scripts multiple times.
-  async checkAndMarkInjected(tabId) {
-    try {
-      const results = await chrome.scripting.executeScript({
-        target: { tabId: tabId },
-        func: () => {const alreadyInjected = window.markdownHereInjected; window.markdownHereInjected = true; return !!alreadyInjected;}
-      });
-      return results && results[0] && results[0].result === true;
-    } catch (e) {
-      // Tab might not be accessible
-      return false;
+  // A page load and an action click can request injection concurrently.
+  // Share the in-flight operation and mark the document only after success.
+  pending: new Map(),
+
+  async injectScripts(tabId) {
+    if (!this.pending.has(tabId)) {
+      this.pending.set(tabId, this.load(tabId).finally(() => this.pending.delete(tabId)));
     }
+    return this.pending.get(tabId);
   },
 
-  // Inject content scripts into a tab
-  async injectScripts(tabId) {
+  async load(tabId) {
     try {
-      // Check if already injected
-      if (await this.checkAndMarkInjected(tabId)) {
-        return true;
+      const target = { tabId };
+      const [state] = await browser.scripting.executeScript({
+        target,
+        func: () => globalThis.markdownHereInjected === true
+      });
+      if (!state?.result) {
+        const [loaded] = await browser.scripting.executeScript({ target, files: this.CONTENT_SCRIPTS });
+        // Firefox can resolve the promise with a per-frame script error.
+        if (!loaded || loaded.error) return false;
       }
-
-      // Inject files in order
-      for (const script of this.CONTENT_SCRIPTS) {
-        await chrome.scripting.executeScript({
-          target: { tabId: tabId },
-          files: [script]
-        });
-      }
-
       return true;
     } catch (e) {
-      // Note that we're not cleaning up our "injected" flag, nor any of the scripts that
-      // might have been injected before the error occurred. An error shouldn't occur,
-      // and we'll just give up on working in this tab if it does.
       console.error('Error injecting scripts:', e);
       return false;
     }

@@ -207,11 +207,15 @@ function setupForgotToRenderInterceptors(composeElem, MdhHtmlToText, marked, pre
   var composeSendButton = findClosestSendButton(composeElem);
 
   if (!composeSendButton) {
-    Utils.consoleLog('Markdown Here was unable to find the Gmail "Send" button. Please let the developers know by creating an issue at: https://github.com/adam-p/markdown-here/issues');
+    Utils.consoleLog('Markdown Here was unable to find the Gmail "Send" button. Please report this to the fork at https://github.com/BlohoJo/markdown-here-with-viewing-mode');
     return;
   }
 
   var shouldIntercept = function() {
+    // These listeners can outlive a mode change in another tab.
+    if (!prefs['forgot-to-render-check-enabled-2'] || prefs['toggle-mode'] === 'viewing') {
+      return false;
+    }
     var mdMaybe = new MdhHtmlToText.MdhHtmlToText(composeElem, null, true).get();
     return probablyWritingMarkdown(mdMaybe, marked, prefs);
   };

@@ -1,0 +1,152 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Testing</title>
+<div class="ii gt">
+  <div class="a3s aiL" id="first"><div># First message</div><div>**Hello**&nbsp;reader</div><div>[link](https://example.test)</div><div hidden>Private history</div><span title="MDH:ZmFrZQ=="></span></div>
+</div>
+<div class="ii gt" id="second-row" hidden>
+  <div class="a3s" id="second" style="display: block !important"># Second<br>1. One<br>2. Two</div>
+</div>
+<div contenteditable="true" id="draft">**Draft**</div>
+<pre id="result">Running tests</pre>
+<script>
+  let fixtureOrigin = 'https://mail.google.com';
+  let mode = 'both';
+  let onAction, onChange, delay, complete;
+  const alerts = [];
+  window.alert = key => alerts.push(key);
+  const roots = new WeakMap();
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function(options) {
+    const root = attach.call(this, options);
+    roots.set(this, root);
+    return root;
+  };
+  window.chrome ||= {};
+  chrome.i18n = {getMessage: key => key};
+  chrome.storage = {onChanged: {addListener(fn) { onChange = fn; }}};
+  chrome.runtime = {
+    onMessage: {addListener(fn) { onAction = fn; }},
+    sendMessage(msg, respond) {
+      if (msg.action === 'get-options') return respond({'toggle-mode': mode});
+      const html = MarkdownRender.markdownRender(msg.mdText, {}, marked, hljs, msg.action === 'render-view');
+      const result = {html, css: 'strong { color: rgb(1, 2, 3); }'};
+      if (delay) complete = () => respond(result);
+      else respond(result);
+    }
+  };
+</script>
+<!-- load extension -->
+<script>
+  async function run() {
+    function check(value, message) { if (!value) throw new Error(message); }
+    const first = document.getElementById('first');
+    const second = document.getElementById('second');
+    const draft = document.getElementById('draft');
+    const original = first.outerHTML;
+    const secondOriginal = second.outerHTML;
+    const child = first.firstChild;
+    const toggle = (intent = 'toolbar') => onAction({action: 'button-click', intent, mode});
+    const menu = node => {
+      markdownHereTarget.contextmenu = new WeakRef(node);
+      toggle('viewing');
+    };
+    const preview = body => roots.get(body.previousElementSibling);
+    toggle();
+    const rendered = preview(first);
+    check(rendered.querySelector('h1').textContent === 'First message', 'heading');
+    check(getComputedStyle(rendered.querySelector('strong')).color === 'rgb(1, 2, 3)', 'scoped styles');
+    check(!rendered.textContent.includes('Private history'), 'hidden quote');
+    check(rendered.querySelector('a').rel === 'noopener noreferrer', 'link protection');
+    check(first.style.display === 'none' && !preview(second), 'only visible message');
+    menu(first.previousElementSibling);
+    check(!preview(first), 'right-click did not remove the preview: ' + alerts.join(', '));
+    check(first.firstChild === child, 'original message node was replaced');
+    check(!first.hasAttribute('style'), 'unexpected inline style: ' + JSON.stringify(first.getAttribute('style')));
+    check(first.outerHTML === original, 'changed original HTML: ' + first.outerHTML);
+    document.getElementById('second-row').hidden = false;
+    markdownHereTarget.click = new WeakRef(second);
+    toggle();
+    check(preview(second).querySelectorAll('li').length === 2, 'toolbar in thread');
+    toggle();
+    check(second.style.getPropertyPriority('display') === 'important', 'restore display priority');
+    check(second.outerHTML === secondOriginal, 'changed styled message HTML: ' + second.outerHTML);
+    getSelection().setBaseAndExtent(first.firstChild, 0, second.firstChild, 1);
+    toggle();
+    check(!preview(first) && !preview(second) && alerts.pop() === 'viewing_target_missing',
+      'no guessing on cross-message selections');
+    getSelection().removeAllRanges();
+    menu(document.body);
+    check(alerts.pop() === 'viewing_target_missing' && !preview(second), 'unrelated right-click');
+    draft.focus();
+    getSelection().collapse(draft.firstChild, 0);
+    menu(first.firstChild);
+    check(preview(first) && draft.textContent === '**Draft**', 'right-click with focused draft');
+    mode = 'composing';
+    onChange({'toggle-mode': {}});
+    check(first.outerHTML === original, 'mode change restores message');
+    menu(second);
+    check(!preview(second) && alerts.pop() === 'viewing_disabled', 'composing only');
+    mode = 'viewing';
+    toggle();
+    check(alerts.pop() === 'composing_disabled' && !draft.querySelector('strong'), 'viewing only');
+    mode = 'both';
+    toggle('composing');
+    check(draft.querySelector('strong').textContent === 'Draft', 'draft render');
+    getSelection().collapse(draft.querySelector('strong').firstChild, 0);
+    toggle();
+    check(draft.textContent === '**Draft**', 'draft restore');
+    draft.blur();
+    getSelection().removeAllRanges();
+    delay = true;
+    menu(first);
+    first.firstChild.textContent = '# Replacement';
+    complete();
+    check(!preview(first), 'stale response');
+    menu(second);
+    menu(second);
+    complete();
+    check(!preview(second), 'cancel pending toggle');
+    delay = false;
+    menu(first);
+    first.firstChild.textContent = '# Reused';
+    await Promise.resolve();
+    check(!preview(first) && first.style.display !== 'none', 'Gmail reused body');
+    menu(first);
+    first.hidden = true;
+    await Promise.resolve();
+    check(!preview(first) && first.style.display !== 'none', 'Gmail hid original body');
+    first.hidden = false;
+    first.setAttribute('style', '');
+    menu(first);
+    menu(first.previousElementSibling);
+    check(first.getAttribute('style') === '', 'lost explicitly empty style attribute');
+    menu(first);
+    first.style.color = 'blue';
+    await Promise.resolve();
+    check(!preview(first) && first.style.color === 'blue' && first.style.display === '',
+      'restore must preserve concurrent Gmail style changes');
+    const dynamic = document.createElement('div');
+    dynamic.className = 'a3s';
+    dynamic.textContent = '**Dynamic** ![pixel](https://image.invalid/) <input> [bad](file:///tmp)';
+    document.body.append(dynamic);
+    menu(dynamic);
+    check(preview(dynamic).querySelector('strong') && !preview(dynamic).querySelector('img,input,a'),
+      'dynamic message with untrusted markup');
+    menu(dynamic.previousElementSibling);
+    draft.append(dynamic);
+    menu(dynamic);
+    check(alerts.pop() === 'viewing_target_missing', 'never preview a quoted body in the editor');
+    fixtureOrigin = 'https://mail.google.com.example.test';
+    menu(first);
+    check(!preview(first), 'Gmail lookalike host');
+    check(!alerts.length, 'unexpected alert ' + alerts.join(', '));
+  }
+  run().then(() => {
+    document.title = 'PASS';
+    document.getElementById('result').textContent = 'All Gmail smoke tests passed';
+  }).catch(error => {
+    document.title = 'FAIL';
+    document.getElementById('result').textContent = error.stack.slice(0, 1500);
+  });
+</script>
