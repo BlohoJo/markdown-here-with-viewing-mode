@@ -55,9 +55,16 @@ The browser test runs the content scripts against a local sample conversation wi
 
 ### GitHub Actions
 
-Enable Actions on this fork if necessary. The [release workflow](.github/workflows/release.yml) tests and builds on pushes that change extension, test, build or workflow files. **Actions → Build unsigned extensions → Run workflow** also builds downloadable artifacts once the workflow is on the default branch.
+#### Publish an unsigned GitHub release
 
-To publish a GitHub release, push a `v` tag matching the version in `src/manifest.json`, for example `v2.17.0`. A mismatched tag fails the build. Only a matching tag push runs the publishing job. The release includes the two packages, their SHA-256 checksums and [installation instructions](utils/INSTALL.md).
+1. Check the version in [src/manifest.json](src/manifest.json). For each new release after the first, commit a higher version.
+2. Open [Actions → Build unsigned extensions](https://github.com/BlohoJo/markdown-here-with-viewing-mode/actions/workflows/release.yml) and select **Run workflow**.
+3. Select the branch to release (normally `master`), leave **Publish a GitHub release** checked, and click **Run workflow**.
+4. After the tests and checksum checks pass, follow the link in the run summary to [Releases](https://github.com/BlohoJo/markdown-here-with-viewing-mode/releases). The release includes the Firefox XPI, Chromium ZIP, SHA-256 checksums and [installation instructions](utils/INSTALL.md).
+
+The manual run creates a tag such as `v2.17.0` at the exact commit it tested. It stops if the release already exists or if the tag points to another commit. You can also publish by pushing a `v` tag that matches the manifest version.
+
+For downloadable artifacts only, uncheck the publishing option. Ordinary branch pushes that change extension, test, build or workflow files also run the build without publishing. GitHub releases do not submit the extension to either browser store.
 
 ## Credits and license
 

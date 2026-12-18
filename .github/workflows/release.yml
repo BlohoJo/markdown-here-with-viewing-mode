@@ -2,6 +2,11 @@ name: Build unsigned extensions
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a GitHub release for the manifest version after tests pass
+        type: boolean
+        default: true
   push:
     branches: ['**']
     tags: ['v*']
@@ -12,19 +17,23 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check release tag against the manifest
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: Determine release tag from the manifest
+        id: version
         run: |
           expected="v$(node -p 'require("./src/manifest.json").version')"
-          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$expected" ]]; then
             echo "::error::Expected tag $expected for this manifest"
             exit 1
           fi
+          echo "tag=$expected" >> "$GITHUB_OUTPUT"
       - name: Test settings, menus and rendering
         run: node --test test/*.test.js
       - name: Test Gmail preview and draft toggles in Chrome
@@ -63,7 +72,10 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release) ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    concurrency: release-${{ needs.build.outputs.tag }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -73,10 +85,36 @@ jobs:
           merge-multiple: true
           skip-decompress: true
       - name: Publish unsigned extensions with installation instructions
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Markdown Here with Viewing Mode $GITHUB_REF_NAME" \
-            --notes-file INSTALL.md *-firefox.xpi *-chromium.zip SHA256SUMS.txt
+          test -s INSTALL.md
+          repo="repos/$GITHUB_REPOSITORY"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Increase the version in src/manifest.json for a new release."
+            exit 1
+          fi
+
+          # Create a missing tag only for a manual run. Never move an existing tag.
+          refs=$(gh api "$repo/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+            # Resolve annotated tags to their commit before comparing.
+            target=$(gh api "$repo/commits/tags/$TAG" --jq .sha)
+            if [[ "$target" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $TAG points to a different commit. Increase the version in src/manifest.json."
+              exit 1
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            gh api --method POST "$repo/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          else
+            echo "::error::Tag $TAG no longer exists."
+            exit 1
+          fi
+
+          url=$(gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Markdown Here with Viewing Mode $TAG" \
+            --notes-file INSTALL.md *-firefox.xpi *-chromium.zip SHA256SUMS.txt)
+          echo "Published [$TAG]($url)" >> "$GITHUB_STEP_SUMMARY"
