@@ -10,7 +10,7 @@ on:
   push:
     branches: ['**']
     tags: ['v*']
-    paths: ['src/**', 'test/**', 'utils/**', 'LICENSE', 'PRIVACY.md', '.github/workflows/release.yml']
+    paths: ['src/**', 'test/**', 'utils/**', 'store-assets/*.txt', 'store-assets/*.md', 'LICENSE', 'PRIVACY.md', '.github/workflows/release.yml']
 
 permissions:
   contents: read
@@ -39,6 +39,7 @@ jobs:
       - name: Test Gmail preview and draft toggles in Chrome
         run: CHROME_BIN="$(command -v google-chrome)" node test/browser-smoke.js
       - name: Build and verify both unsigned packages
+        id: packages
         run: |
           python3 utils/build_release.py
           python3 test/check_packages.py
@@ -47,7 +48,13 @@ jobs:
       - name: Test the installed Firefox extension
         run: python3 test/firefox_smoke.py
       - name: Test the installed Chromium extension and capture store screenshots
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
         run: CHROME_BIN="$(command -v google-chrome)" node test/extension-smoke.js
+      - name: Collect store listing files
+        run: |
+          cp src/common/images/icon128.png PRIVACY.md store-assets/description.txt \
+            store-assets/amo-reviewer-notes.txt store-assets/CHROME.md \
+            store-assets/screenshot-captions.txt dist/store/
 
       # Each file downloads directly, without an extra ZIP wrapper.
       - name: Firefox XPI
@@ -80,11 +87,11 @@ jobs:
           path: dist/*-review-source.zip
           archive: false
           if-no-files-found: error
-      - name: Store screenshots
+      - name: Store listing kit
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: store-screenshots
-          path: dist/store/*.png
+          name: store-listing-kit
+          path: dist/store/
           if-no-files-found: error
 
   release:

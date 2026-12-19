@@ -1,5 +1,5 @@
-Write your email in Markdown...
+viewing.png
+A sample message before and after a manual toggle. The preview formats Markdown and preserves the original.
 
-...and then make it pretty!
-
-Want to use Markdown for only part of your email? Just select it and convert it!
+options.png
+Switch between viewing and composing modes, review the privacy controls and customize Markdown formatting.

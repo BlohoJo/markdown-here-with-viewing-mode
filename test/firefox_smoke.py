@@ -7,26 +7,11 @@ from pathlib import Path
 import socket
 import subprocess
 import time
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = json.loads((ROOT / "src/manifest.json").read_bytes())
 XPI = ROOT / "dist" / f"markdown-here-viewing-mode-{MANIFEST['version']}-firefox.xpi"
-
-# Inspect only the extension's own page and its packaged Markdown sample.
-OPTIONS = """
-const mode = document.getElementById('toggle-mode');
-const tex = document.getElementById('math-enable');
-const preview = document.getElementById('rendered-markdown')?.contentDocument;
-if (!mode || mode.disabled || !tex || !document.getElementById('math-destination')?.textContent)
-  return null;
-return {
-  choices: Array.from(mode.options, option => option.value),
-  selected: mode.value,
-  tex: tex.checked,
-  preview: !!preview?.querySelector('.markdown-here-wrapper strong')
-};
-"""
-
 
 def main():
     if not XPI.is_file():
@@ -66,12 +51,28 @@ def main():
         }}})
         session = "/session/" + result["sessionId"]
         print("Testing Firefox", result["capabilities"]["browserVersion"])
+        # Exercise the viewer and draft renderer in Firefox on a local page.
+        # Never request privileged WebDriver access to the extension itself.
+        with TemporaryDirectory() as folder:
+            page = Path(folder) / "sample.html"
+            with page.open("wb") as output:
+                subprocess.run(["node", "test/browser-smoke.js", "--html"],
+                               cwd=ROOT, stdout=output, check=True)
+            request("POST", session + "/url", {"url": page.as_uri()})
+            deadline = time.monotonic() + 10
+            while request("GET", session + "/title") == "Testing" and time.monotonic() < deadline:
+                time.sleep(0.1)
+            if request("GET", session + "/title") != "PASS":
+                error = request("POST", session + "/execute/sync", {
+                    "script": "return document.querySelector('#result')?.textContent", "args": []})
+                raise RuntimeError(f"Firefox conversation test failed: {error}")
+            print("Firefox passed the Gmail and rich-text editor fixture")
+
         addon = request("POST", session + "/moz/addon/install", {"path": str(XPI), "temporary": True})
         if addon != MANIFEST["browser_specific_settings"]["gecko"]["id"]:
             raise RuntimeError(f"Unexpected installed add-on ID {addon!r}")
 
         deadline = time.monotonic() + 25
-        state = None
         while time.monotonic() < deadline:
             urls = []
             for handle in request("GET", session + "/window/handles"):
@@ -79,13 +80,10 @@ def main():
                 url = request("GET", session + "/url")
                 urls.append(url)
                 if url.startswith("moz-extension://") and url.endswith("/common/options.html"):
-                    state = request("POST", session + "/execute/sync", {"script": OPTIONS, "args": []})
-                    if state == {"choices": ["viewing", "composing", "both"],
-                                 "selected": "both", "tex": False, "preview": True}:
-                        print("Firefox XPI loaded with both modes, TeX off and the sample rendered")
-                        return
+                    print("Firefox installed the expected XPI and opened its Options page")
+                    return
             time.sleep(0.2)
-        raise RuntimeError(f"Firefox options did not initialize. Tabs {urls}, last state {state}")
+        raise RuntimeError(f"Firefox did not open Options. Tabs {urls}")
     finally:
         if session:
             with suppress(OSError, RuntimeError):

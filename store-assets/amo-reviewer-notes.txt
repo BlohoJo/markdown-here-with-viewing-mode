@@ -1,74 +1,29 @@
-This extension is used to manipulate the content of email before sending. It can be used in Gmail, Hotmail, or Yahoo webmail interfaces, or in Thunderbird. Make sure you use the rich-edit interface for the email client.
+Markdown Here with Viewing Mode is a desktop fork of Adam Pritchard’s Markdown Here. The new feature is a reversible preview of received messages in Gmail, with separate controls for viewing and composing. The fork has its own ID and eye icon.
 
-You write email in Markdown (if you're not familiar with Markdown, I made a little reference -- https://github.com/adam-p/markdown-here/wiki/Markdown-Here-Cheatsheet), then right-click, click the "Markdown Toggle" menu item, and the content of the email will be replaced with a rendered-HTML version of the Markdown you had written.
+Source and dependencies
+The attached review source includes the original manifest and all build inputs. From its root, run python3 utils/build_release.py on Linux with Python 3.9+ and zlib. Compare dist/*-firefox.xpi to the submission. No downloads or credentials are required for the build. See README.md, utils/vendor-sha256.json and src/common/vendor/NOTICES.md in the archive.
 
-If you select a subset of your email and then "Markdown Toggle", only that selection will be rendered/converted.
+Marked 18.4.2, package/lib/marked.umd.js
+https://registry.npmjs.org/marked/-/marked-18.4.2.tgz
+https://github.com/markedjs/marked/tree/v18.4.2/src
 
-The Markdown is "Github-flavored". Syntax highlighting is supported. So, for example, you can use fenced code blocks with the language name specified, like so:
+DOMPurify 3.5.1
+https://github.com/cure53/DOMPurify/blob/3.5.1/dist/purify.min.js
+https://github.com/cure53/DOMPurify/tree/3.5.1/src
 
-```javascript
-var i = 0;
-```
+Highlight.js 11.13.0, official download with all 194 languages, unminified
+https://highlightjs.org/download
+https://github.com/highlightjs/highlight.js/tree/11.13.0/src
+https://github.com/highlightjs/cdn-release/tree/11.13.0/build
+The notices file gives the exact reproduction procedure using the tagged source.
 
-For complete info, see the project page: https://github.com/adam-p/markdown-here
+These vendor files are unmodified. The extension calls hljs.highlight() for text, not the library's highlightElement() DOM helper. The two innerHTML warnings from addons-linter are within the official Highlight.js helper and DOMPurify’s internal parsing code. DOMPurify filters output before insertion. The fork's own draft text extractor retains the filename jsHtmlToText.js. It reads the text of a sanitized detached fragment.
 
-Please don't hesitate to contact me with questions.
+Testing
+1. After installation open Options. Check that both modes are enabled, remote TeX is off and the code example is highlighted. The sample works without a mail account.
+2. Reload desktop Gmail. In the test account, open a received message containing a heading (# Saturday hike), a blank line and **Meet at nine**. Right-click its body and select Toggle Markdown in Gmail message. The heading and emphasis appear. Toggle again to restore the message. Repeat with the toolbar icon.
+3. In a rich-text draft enter **Coffee**, use Alt+Shift+M to render, then place the cursor in the bold text and toggle again to restore the source. No mail needs to be sent.
+4. Switch to Viewing Only and check that the draft does not convert. In Composing Only check that incoming messages do not preview. Restore Both Viewing and Composing.
+5. Optional draft TeX requests the personalCommunications data permission only when enabled. Decline or revoke it to keep equations local. The service shown in Options receives only the equation via an image URL when enabled for a draft. The received-message viewer and Options example never use the math service.
 
-
-A more formal test methodology, if desired:
-
-1. Go into your webmail of choice, or Thunderbird. Make sure rich editing is enabled.
-
-2. Write a bit of Markdown. (I'll include some at the bottom of this that you can paste, if you want. Make sure to paste as plaintext.)
-
-3. Right-click and choose "Markdown Toggle".
-
-Test #1: The entire email should be converted to HTML, in accordance with Markdown syntax. The sample MD should have H1, H3, UL, and PRE/CODE elements, with some bold and code inline.
-
-4. Right-click again and choose "Markdown Toggle".
-
-Test #2: The email email should be reverted back the original raw Markdown.
-
-5. Select a few lines (but don't split the code block). Then right-click and choose "Markdown Toggle".
-
-Test #3: Only the selected lines should be rendered to HTML.
-
-6. Right-click again and choose "Markdown Toggle".
-
-Test #4: The email should be reverted back to original Markdown.
-
-7. Render the email again (either entirely or partially) and send it (to yourself or someone else).
-
-Test #5: The recipient of the email should see it pretty much as it was before you sent it.
-
-Test done.
-
-
-Caveat: Hotmail is a little flaky. Gmail and Thunderbird are the only first-class targets. Details: https://github.com/adam-p/markdown-here#compatibility
-
-
-A few secondary features that can be tested if desired:
-
-- Options: Should open after installation (and restart). Should open after upgrade. Should auto-save. Should sync settings.
-- Signatures should be excluded from the conversion. Sigs must be preceded by the standard-ish '-- ' (note the trailing space).
-- Images embedded in the email before conversion (Gmail and Thunderbird) should be retained by the conversion.
-- Quoted reply text should be excluded by the conversion.
-- TeX mathematical formulae should be rendered if and only if that functionality is enabled in the options.
-
-
----
-
-# Markdown Sample (H1)
-
-### Smaller header (H3)
-
-* Bullet **with bold**
-* Bullet with `inline code`
-
-```javascript
-var s = 'code block';
-console.log(s);
-```
-
-This is the quadratic equation in TeX (rendered if enabled):
-$-b \pm \sqrt{b^2 - 4ac} \over 2a$
+The Gmail listener records the clicked element to disambiguate messages before an action. The preview does not change stored mail. Source text is embedded in a rendered draft for reversibility. The two voluntary donation links go to the original author. No donation or external service is required to use the viewer.
