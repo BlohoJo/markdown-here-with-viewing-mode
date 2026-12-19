@@ -80,8 +80,14 @@ def main():
                 url = request("GET", session + "/url")
                 urls.append(url)
                 if url.startswith("moz-extension://") and url.endswith("/common/options.html"):
-                    print("Firefox installed the expected XPI and opened its Options page")
-                    return
+                    # Firefox exposes the URL before the extension has finished
+                    # loading its styles and change log. Closing at that point
+                    # aborts the local fetches. Normal WebDriver sessions can
+                    # read this URL but cannot execute code in extension pages.
+                    time.sleep(5)
+                    if request("GET", session + "/url") == url:
+                        print("Firefox installed the expected XPI and opened its Options page")
+                        return
             time.sleep(0.2)
         raise RuntimeError(f"Firefox did not open Options. Tabs {urls}")
     finally:

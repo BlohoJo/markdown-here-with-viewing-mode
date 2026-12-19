@@ -1,4 +1,4 @@
-# Markdown Here with Viewing Mode
+# <img alt="" src="src/common/images/icon128.png" width="48" height="48"> Markdown Here with Viewing Mode
 
 This independent fork of [Adam Pritchard’s Markdown Here](https://github.com/adam-p/markdown-here) adds a reversible Markdown preview for **received messages in desktop Gmail**. The existing rich-text editor toggle remains available for drafts and replies. Please direct questions and bug reports about this build to [the fork](https://github.com/BlohoJo/markdown-here-with-viewing-mode). Both donation controls in Options still support Adam Pritchard.
 
@@ -27,6 +27,12 @@ Use a rich-text editor with Gmail’s plain text mode turned off. Type Markdown 
 - To leave previous messages untouched in a reply, select only your new text. The converter also excludes blockquoted replies and recognizes signatures separated by a line containing two dashes and a space.
 - Specify a language after the opening triple backticks for syntax highlighting. Styles, highlighting themes, line breaks and optional math rendering are configurable in Options.
 
+### Privacy and optional TeX
+
+Draft equations can use an external HTTPS image service. **Remote TeX is off by default.** Review the service in Options and enable it separately in each profile, including after upgrading from 2.17.0. Firefox also asks for optional permission for personal communications. This feature needs Firefox desktop 140 or newer. Refusing the permission leaves regular Markdown formatting available. Turn the checkbox off before editing the template. Received messages and the sample preview never send equations to the service.
+
+The original Markdown may travel with a formatted draft so it can be restored. Read [Privacy and Limited Use](PRIVACY.md) before rendering sensitive information.
+
 ## Choose a mode
 
 Open the extension’s **Options** page and change **Toggle Mode**. Changes are saved immediately.
@@ -43,15 +49,18 @@ If a shortcut does nothing, check for conflicts in your browser’s extension sh
 
 ## Build and test
 
-Run these commands in the repository root. The build uses the Python 3 standard library. Tests use Node.js 20 or later and a local Chrome or Chromium executable.
+Run these commands in the repository root. The build uses the Python 3.9+ standard library. Tests use Node.js 20 or later and a local Chrome or Chromium executable.
 
 ```sh
 node --test test/*.test.js
 CHROME_BIN=google-chrome node test/browser-smoke.js
 python3 utils/build_release.py
+python3 test/check_packages.py
 ```
 
-The browser test runs the content scripts against a local sample conversation with simulated extension APIs. It requires no Gmail account. The build places the unsigned Firefox XPI, Chromium ZIP and `SHA256SUMS.txt` in `dist/`. Each archive has a root manifest and a browser-specific background entry point.
+The browser test runs the content scripts against a local sample conversation with simulated extension APIs. It requires no Gmail account. The build puts both unsigned packages, `SHA256SUMS.txt` and an offline review source ZIP in `dist/`. The package test rebuilds from the source ZIP in a clean directory and checks for identical bytes.
+
+The workflow also tests temporary installation in fresh browser profiles. For these additional tests on Linux use `python3 test/firefox_smoke.py` with Firefox and geckodriver, and `CHROME_BIN=google-chrome node test/extension-smoke.js` with a current Chrome and unzip. The sample conversation contains fictional mail.
 
 ### GitHub Actions
 
@@ -62,14 +71,18 @@ The browser test runs the content scripts against a local sample conversation wi
 3. Select the branch to release (normally `master`), leave **Publish a GitHub release** checked, and click **Run workflow**.
 4. After the tests and checksum checks pass, follow the link in the run summary to [Releases](https://github.com/BlohoJo/markdown-here-with-viewing-mode/releases). The release includes the Firefox XPI, Chromium ZIP, SHA-256 checksums and [installation instructions](utils/INSTALL.md).
 
-The manual run creates a tag such as `v2.17.0` at the exact commit it tested. It stops if the release already exists or if the tag points to another commit. You can also publish by pushing a `v` tag that matches the manifest version.
+The manual run creates a tag such as `v2.17.1` at the exact commit it tested. It stops if the release already exists or if the tag points to another commit. You can also publish by pushing a `v` tag that matches the manifest version.
 
 For downloadable artifacts only, uncheck the publishing option. Ordinary branch pushes that change extension, test, build or workflow files also run the build without publishing. GitHub releases do not submit the extension to either browser store.
 
+#### Store submission materials
+
+Download the `-review-source.zip` and **store-listing-kit** from the same successful Actions run as the two packages. The former is the matching Mozilla [source submission](utils/REVIEW.md). The latter contains the fork icon, screenshots, privacy policy, store description, Chrome permission explanations and Mozilla reviewer notes. See [store materials](store-assets/README.md).
+
 ## Credits and license
 
-Adam Pritchard created Markdown Here. The extension uses [Marked](https://github.com/markedjs/marked), [highlight.js](https://github.com/highlightjs/highlight.js), [jsHtmlToText](https://github.com/mtrimpe/jsHtmlToText) and [DOMPurify](https://github.com/cure53/DOMPurify).
+Adam Pritchard created Markdown Here. The extension uses Marked, Highlight.js and DOMPurify. See the [library releases and licenses](src/common/vendor/NOTICES.md).
 
 - The extension code is covered by the [MIT License](LICENSE).
-- Logo copyright 2015 [Austin Anderson](https://www.angerson.org/), licensed to Markdown Here under the [contributor license agreement](CLA-individual.md).
+- The fork maintainer adapted the 2015 logo by [Austin Anderson](https://www.angerson.org/) with new colors and an eye. The original was licensed to Markdown Here under the [contributor license agreement](CLA-individual.md).
 - Other images are licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
