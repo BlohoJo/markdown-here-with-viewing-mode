@@ -44,8 +44,10 @@ jobs:
           python3 test/check_packages.py
           (cd dist && sha256sum --check SHA256SUMS.txt)
           cat utils/INSTALL.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Test the installed Firefox extension
+        run: python3 test/firefox_smoke.py
       - name: Test the installed Chromium extension and capture store screenshots
-        run: CHROME_BIN="$(command -v chromium)" node test/extension-smoke.js
+        run: CHROME_BIN="$(command -v google-chrome)" node test/extension-smoke.js
 
       # Each file downloads directly, without an extra ZIP wrapper.
       - name: Firefox XPI

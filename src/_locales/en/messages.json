@@ -157,7 +157,7 @@
     "description": "Text that shows when the user hovers over the 'X' that will close the prompt"
   },
   "upgrade_notification_text": {
-    "message": "Markdown Here updated!",
+    "message": "Markdown Here with Viewing Mode updated!",
     "description": "Text on the notification shown when Markdown Here has been updated"
   },
   "upgrade_notification_changes_tooltip": {
@@ -177,7 +177,7 @@
     "description": "Warning shown to the user if she tries to revert some rendered Markdown that they've modified since rendering. The user will lose their modifications if they proceed."
   },
   "options_page__page_title": {
-    "message": "Markdown Here Options"
+    "message": "Markdown Here with Viewing Mode Options"
   },
   "options_page__basic_usage": {
     "message": "Basic Usage"

@@ -161,7 +161,7 @@
     "description": "Link to a page that provides other ways to donate"
   },
   "options_page__page_title": {
-    "message": "Markdown Here Seçenekleri"
+    "message": "Markdown Here with Viewing Mode Seçenekleri"
   },
   "options_page__pretty_cool": {
     "message": "Mesaj şimdi daha güzel gözüküyor olmalı.Onu arkadaşlarına gönder!",
@@ -285,7 +285,7 @@
     "description": "Tooltip text on the link that dismisses the notification"
   },
   "upgrade_notification_text": {
-    "message": "Markdown Here güncellendi",
+    "message": "Markdown Here with Viewing Mode güncellendi",
     "description": "Text on the notification shown when Markdown Here has been updated"
   }
 }

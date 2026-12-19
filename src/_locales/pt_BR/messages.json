@@ -165,7 +165,7 @@
     "description": "Link to a page that provides other ways to donate"
   },
   "options_page__page_title": {
-    "message": "Opções do Markdown Here"
+    "message": "Opções do Markdown Here with Viewing Mode"
   },
   "options_page__pretty_cool": {
     "message": "Sua mensagem agora deve estar bem legal. Envie-a para seus amigos!",
@@ -289,7 +289,7 @@
     "description": "Tooltip text on the link that dismisses the notification"
   },
   "upgrade_notification_text": {
-    "message": "Markdown Here atualizado",
+    "message": "Markdown Here with Viewing Mode atualizado",
     "description": "Text on the notification shown when Markdown Here has been updated"
   }
 }
