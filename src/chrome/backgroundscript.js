@@ -58,6 +58,14 @@ chrome.storage.onChanged.addListener(changes => {
   if (changes['toggle-mode']) updateMenuMode();
 });
 
+browser.permissions.onRemoved?.addListener(permissions => {
+  if (permissions.data_collection?.includes('personalCommunications')) {
+    OptionsStore.math.clearGrant().catch(() => {
+      console.error('Unable to clear the local TeX permission.');
+    });
+  }
+});
+
 // For the background page, this listener is added once and remains active for the browser
 // session; for the service worker, this listener is added every time the service worker
 // is loaded, and is torn down when the service worker is torn down.
@@ -82,39 +90,33 @@ chrome.runtime.onInstalled.addListener((details) => {
 
   // Note: If we find that the upgrade info page opens too often, we may
   // need to add delays. See: https://github.com/adam-p/markdown-here/issues/119
-  upgradeCheck();
+  upgradeCheck(details.previousVersion);
 });
 
-function upgradeCheck() {
+function upgradeCheck(previousVersion) {
   OptionsStore.get(function(options) {
-    var appManifest = chrome.runtime.getManifest();
-
-    var optionsURL = '/common/options.html';
-
-    if (typeof(options['last-version']) === 'undefined') {
-      // Update our last version. Only when the update is complete will we take
-      // the next action, to make sure it doesn't happen every time we start up.
-      OptionsStore.set({ 'last-version': appManifest.version }, function() {
-        // This is the very first time the extensions has been run, so show the
-        // options page.
-        chrome.tabs.create({ url: Utils.getLocalURL(optionsURL) });
-      });
-    }
-    else if (options['last-version'] !== appManifest.version) {
-      // Update our last version. Only when the update is complete will we take
-      // the next action, to make sure it doesn't happen every time we start up.
-      OptionsStore.set({ 'last-version': appManifest.version }, function() {
-        // The extension has been newly updated
-        chrome.action.setPopup({ popup: Utils.getLocalURL('/chrome/upgrade-notification-popup.html') }, function() {
-          try {
-            chrome.action.openPopup();
-          } catch (e) {
-            // Firefox won't allow us to open a popup programmatically (i.e., in the absence of a user gesture)
-            console.error('Failed to open upgrade notification popup:', e);
-          }
-        });
-      });
-    }
+    const version = chrome.runtime.getManifest().version;
+    // Prefer the actual update event. A synced profile can already contain
+    // the current version when this browser installs the update.
+    const previous = previousVersion || options['last-version'];
+    if (previous === version) return;
+    OptionsStore.set({ 'last-version': version }, async function() {
+      if (!previous) {
+        chrome.tabs.create({ url: Utils.getLocalURL('/common/options.html') });
+        return;
+      }
+      const popup = Utils.getLocalURL('/chrome/upgrade-notification-popup.html') +
+        '?prevVer=' + encodeURIComponent(previous);
+      try {
+        await browser.action.setPopup({ popup });
+        await browser.action.openPopup();
+      } catch {
+        // Some browsers require a user gesture to open a popup.
+      } finally {
+        // Never let a blocked or dismissed notification take over the toolbar.
+        await browser.action.setPopup({ popup: '' });
+      }
+    });
   });
 }
 
@@ -138,13 +140,21 @@ chrome.runtime.onMessage.addListener(function(request, sender, responseCallback)
 
   if (request.action === 'render' || request.action === 'render-view') {
     const viewing = request.action === 'render-view';
-    OptionsStore.get(function(prefs) {
+    OptionsStore.get(async function(prefs) {
       if ((viewing && prefs['toggle-mode'] === 'composing') ||
           (!viewing && request.draft && prefs['toggle-mode'] === 'viewing')) {
         responseCallback(null);
         return;
       }
       try {
+        // Never generate a remote equation image just by opening Options or
+        // viewing received mail. Ignore any legacy synced TeX enablement.
+        prefs['math-enabled'] = false;
+        if (!viewing && request.draft === true) {
+          const math = await OptionsStore.math.get();
+          prefs['math-enabled'] = math.enabled;
+          prefs['math-value'] = math.template;
+        }
         responseCallback({
           html: MarkdownRender.markdownRender(request.mdText, prefs, marked, hljs, viewing),
           css: prefs['main-css'] + '\n' + prefs['syntax-css']

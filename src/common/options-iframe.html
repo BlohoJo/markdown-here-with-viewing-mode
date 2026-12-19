@@ -9,6 +9,8 @@ MIT License : https://adampritchard.mit-license.org/
 
 <head>
   <meta charset="utf-8">
+  <!-- Keep pasted HTML and synced styles from loading external resources. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width">
   <script src="vendor/dompurify.min.js"></script>
   <script src="utils.js"></script>
@@ -51,7 +53,7 @@ function syntaxHighlighting() {<br>
 <br>
 1. Numbered list<br>
 &nbsp;&nbsp;&nbsp;1. Numbered sub-list<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>\n
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>
 2. [Link](https://github.com/BlohoJo/markdown-here-with-viewing-mode)<br>
 <br>
 <br>
@@ -61,7 +63,7 @@ An image: ![Markdown Here logo](images/icon24.png)
 > Block quote.&nbsp; <br>
 > *With* **some** `markdown`.<br>
 <br>
-If **TeX Math** support is enabled, this is the quadratic equation:&nbsp;<br>
+Only drafts render **TeX Math**. This sample stays as text.&nbsp;<br>
 $-b \pm \sqrt{b^2 - 4ac} \over 2a$<br>
 <br>
 # Header 1<br>

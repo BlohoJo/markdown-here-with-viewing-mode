@@ -267,6 +267,67 @@ var ChromeOptionsStore = {
 // Use ChromeOptionsStore for all WebExtensions platforms
 this.OptionsStore = ChromeOptionsStore;
 
+// The legacy synced math-enabled flag must never authorize a transmission.
+// Bind consent to the exact HTTPS template in this profile. Firefox additionally
+// needs a live grant, which the user can revoke at any time in about:addons.
+const texPermission = { data_collection: ['personalCommunications'] };
+const texTemplate = 'draft-tex-template';
+const texConsent = 'approved-draft-tex-template';
+const isFirefox = () => chrome.runtime.getURL('').startsWith('moz-extension:');
+const extension = () => typeof browser === 'undefined' ? chrome : browser;
+
+this.OptionsStore.math = {
+  consentKey: texConsent,
+
+  // A single image with one fixed origin. No extra attributes, alternate
+  // sources, embedded credentials or raw user data in the URL.
+  destination(template) {
+    if (typeof template !== 'string') return null;
+    const match = /^\s*<img\s+src=(["'])(https:\/\/[a-z0-9.-]+(?::\d+)?\/[^"'<>\s]*\{urlmathcode\}[^"'<>\s]*)\1(?:\s+alt=(["'])\{mathcode\}\3)?\s*\/?>\s*$/i.exec(template);
+    if (!match || /\{mathcode\}/i.test(match[2])) return null;
+    try {
+      return new URL(match[2]).origin;
+    } catch {
+      return null;
+    }
+  },
+
+  async get(fallback = DEFAULTS['math-value']) {
+    try {
+      const local = await extension().storage.local.get([texTemplate, texConsent]);
+      const template = local[texTemplate] ?? fallback;
+      const granted = isFirefox() ? (await extension().permissions.getAll()).data_collection : [];
+      const supported = Array.isArray(granted);
+      const enabled = supported && local[texConsent] === template && !!this.destination(template) &&
+        (!isFirefox() || granted.includes('personalCommunications'));
+      return { template, enabled, supported };
+    } catch {
+      return { template: fallback, enabled: false, supported: false };
+    }
+  },
+
+  async enable(template) {
+    if (!this.destination(template)) return false;
+    // Call request synchronously from the checkbox event, before any await.
+    if (isFirefox() && !await extension().permissions.request(texPermission)) return false;
+    await extension().storage.local.set({ [texTemplate]: template, [texConsent]: template });
+    return (await this.get()).enabled;
+  },
+
+  async disable() {
+    await this.clearGrant();
+    if (isFirefox()) await extension().permissions.remove(texPermission);
+  },
+
+  clearGrant() {
+    return extension().storage.local.remove(texConsent);
+  },
+
+  edit(template) {
+    return extension().storage.local.set({ [texTemplate]: template, [texConsent]: null });
+  }
+};
+
 this.OptionsStore._fillDefaults = function(prefsObj, callback) {
   var that = this;
 

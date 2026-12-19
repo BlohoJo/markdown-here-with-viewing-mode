@@ -1,45 +1,10 @@
 /*!
-  Highlight.js v11.11.1 (git: 08cb242e7d)
-  (c) 2006-2025 Josh Goebel <hello@joshgoebel.com> and other contributors
+  Highlight.js v11.13.0 (git: 8c9ed72808)
+  (c) 2006-2026 Josh Goebel <hello@joshgoebel.com> and other contributors
   License: BSD-3-Clause
  */
 var hljs = (function () {
   'use strict';
-
-  /* eslint-disable no-multi-assign */
-
-  function deepFreeze(obj) {
-    if (obj instanceof Map) {
-      obj.clear =
-        obj.delete =
-        obj.set =
-          function () {
-            throw new Error('map is read-only');
-          };
-    } else if (obj instanceof Set) {
-      obj.add =
-        obj.clear =
-        obj.delete =
-          function () {
-            throw new Error('set is read-only');
-          };
-    }
-
-    // Freeze self
-    Object.freeze(obj);
-
-    Object.getOwnPropertyNames(obj).forEach((name) => {
-      const prop = obj[name];
-      const type = typeof prop;
-
-      // Freeze prop if it is an object or function and also not already frozen
-      if ((type === 'object' || type === 'function') && !Object.isFrozen(prop)) {
-        deepFreeze(prop);
-      }
-    });
-
-    return obj;
-  }
 
   /** @typedef {import('highlight.js').CallbackResponse} CallbackResponse */
   /** @typedef {import('highlight.js').CompiledMode} CompiledMode */
@@ -96,6 +61,23 @@ var hljs = (function () {
       }
     });
     return /** @type {T} */ (result);
+  }
+
+  /**
+   * @template T
+   * @param {T} obj
+   * @returns {T}
+   */
+  function deepFreeze(obj) {
+    if (obj === null || typeof obj !== "object" || Object.isFrozen(obj)) {
+      return obj;
+    }
+    Object.freeze(obj);
+    for (const name of Object.getOwnPropertyNames(obj)) {
+      // @ts-ignore
+      deepFreeze(obj[name]);
+    }
+    return obj;
   }
 
   /**
@@ -474,14 +456,17 @@ var hljs = (function () {
     return match && match.index === 0;
   }
 
-  // BACKREF_RE matches an open parenthesis or backreference. To avoid
-  // an incorrect parse, it additionally matches the following:
-  // - [...] elements, where the meaning of parentheses and escapes change
-  // - other escape sequences, so we do not misparse escape sequences as
-  //   interesting elements
-  // - non-matching or lookahead parentheses, which do not capture. These
-  //   follow the '(' with a '?'.
-  const BACKREF_RE = /\[(?:[^\\\]]|\\.)*\]|\(\??|\\([1-9][0-9]*)|\\./;
+  // BACKREF_RE matches an open parenthesis or backreference. To avoid an
+  // incorrect parse, it also matches the constructs where the meaning of
+  // parentheses, escapes, or capture counting changes.
+  const BACKREF_RE = new RegExp(either(
+    /\[(?:[^\\\]]|\\.)*\]/, // a character class, inside which ( and \ lose their meaning
+    /\(\?<(?![=!])[^>]+>/, // a named capture group `(?<name>` (not a lookbehind `(?<=` / `(?<!`)
+    /\(\?'[^']+'/, // a named capture group `(?'name'`
+    /\(\??/, // an opening parenthesis, capturing or non-capturing / lookahead
+    /\\([1-9][0-9]*)/, // a backreference like `\1`
+    /\\./ // any other escape sequence
+  ));
 
   // **INTERNAL** Not intended for outside usage
   // join logically computes regexps.join(separator), but fixes the
@@ -516,7 +501,7 @@ var hljs = (function () {
           out += '\\' + String(Number(match[1]) + offset);
         } else {
           out += match[0];
-          if (match[0] === '(') {
+          if (match[0] === '(' || /^\(\?[<']/.test(match[0])) {
             numCaptures++;
           }
         }
@@ -1558,7 +1543,7 @@ var hljs = (function () {
     return mode;
   }
 
-  var version = "11.11.1";
+  var version = "11.13.0";
 
   class HTMLInjectionError extends Error {
     constructor(reason, html) {
@@ -1592,6 +1577,7 @@ var hljs = (function () {
   @typedef {import('highlight.js/private').EnhancedMatch} EnhancedMatch
   @typedef {import('highlight.js/private').AnnotatedError} AnnotatedError
   @typedef {import('highlight.js').AutoHighlightResult} AutoHighlightResult
+  @typedef {import('highlight.js').HighlightAllOptions} HighlightAllOptions
   @typedef {import('highlight.js').HighlightOptions} HighlightOptions
   @typedef {import('highlight.js').HighlightResult} HighlightResult
   */
@@ -1690,7 +1676,7 @@ var hljs = (function () {
      * @property {number} relevance - the relevance score
      * @property {string} value - the highlighted HTML code
      * @property {string} code - the original raw code
-     * @property {CompiledMode} top - top of the current mode stack
+     * @property {CompiledMode[]} top - mode stack (continuation)
      * @property {boolean} illegal - indicates whether any illegal matches were found
     */
     function highlight(codeOrLanguageName, optionsOrCode, ignoreIllegals) {
@@ -1740,9 +1726,9 @@ var hljs = (function () {
      * @param {string} languageName - the language to use for highlighting
      * @param {string} codeToHighlight - the code to highlight
      * @param {boolean?} [ignoreIllegals] - whether to ignore illegal matches, default is to bail
-     * @param {CompiledMode?} [continuation] - current continuation mode, if any
-     * @returns {HighlightResult} - result of the highlight operation
-    */
+      * @param {CompiledMode[]?} [continuation] - mode stack to resume, if any
+      * @returns {HighlightResult} - result of the highlight operation
+     */
     function _highlight(languageName, codeToHighlight, ignoreIllegals, continuation) {
       const keywordHits = Object.create(null);
 
@@ -1807,7 +1793,7 @@ var hljs = (function () {
             return;
           }
           result = _highlight(top.subLanguage, modeBuffer, true, continuations[top.subLanguage]);
-          continuations[top.subLanguage] = /** @type {CompiledMode} */ (result._top);
+          continuations[top.subLanguage] = /** @type {CompiledMode[]} */ (result._top);
         } else {
           result = highlightAuto(modeBuffer, top.subLanguage.length ? top.subLanguage : null);
         }
@@ -1885,17 +1871,19 @@ var hljs = (function () {
           }
         }
 
-        top = Object.create(mode, { parent: { value: top } });
+        modeStack.push(mode);
+        top = mode;
         return top;
       }
 
       /**
-       * @param {CompiledMode } mode - the mode to potentially end
+       * @param {number} stackIndex - index in modeStack of the mode to potentially end
        * @param {RegExpMatchArray} match - the latest match
        * @param {string} matchPlusRemainder - match plus remainder of content
-       * @returns {CompiledMode | void} - the next mode, or if void continue on in current mode
+       * @returns {number | null} - stack index of mode to close through, or null to continue
        */
-      function endOfMode(mode, match, matchPlusRemainder) {
+      function endOfMode(stackIndex, match, matchPlusRemainder) {
+        const mode = modeStack[stackIndex];
         let matched = startsWith(mode.endRe, matchPlusRemainder);
 
         if (matched) {
@@ -1906,17 +1894,18 @@ var hljs = (function () {
           }
 
           if (matched) {
-            while (mode.endsParent && mode.parent) {
-              mode = mode.parent;
+            while (modeStack[stackIndex].endsParent && stackIndex > 0) {
+              stackIndex--;
             }
-            return mode;
+            return stackIndex;
           }
         }
         // even if on:end fires an `ignore` it's still possible
         // that we might trigger the end node because of a parent mode
-        if (mode.endsWithParent) {
-          return endOfMode(mode.parent, match, matchPlusRemainder);
+        if (mode.endsWithParent && stackIndex > 0) {
+          return endOfMode(stackIndex - 1, match, matchPlusRemainder);
         }
+        return null;
       }
 
       /**
@@ -1981,9 +1970,10 @@ var hljs = (function () {
         const lexeme = match[0];
         const matchPlusRemainder = codeToHighlight.substring(match.index);
 
-        const endMode = endOfMode(top, match, matchPlusRemainder);
-        if (!endMode) { return NO_MATCH; }
+        const endIndex = endOfMode(modeStack.length - 1, match, matchPlusRemainder);
+        if (endIndex === null) { return NO_MATCH; }
 
+        const endMode = modeStack[endIndex];
         const origin = top;
         if (top.endScope && top.endScope._wrap) {
           processBuffer();
@@ -2002,15 +1992,17 @@ var hljs = (function () {
             modeBuffer = lexeme;
           }
         }
-        do {
+        // pop through endMode (leave its parent on top)
+        while (modeStack.length > endIndex) {
           if (top.scope) {
             emitter.closeNode();
           }
           if (!top.skip && !top.subLanguage) {
             relevance += top.relevance;
           }
-          top = top.parent;
-        } while (top !== endMode.parent);
+          modeStack.pop();
+          top = modeStack[modeStack.length - 1];
+        }
         if (endMode.starts) {
           startNewMode(endMode.starts, match);
         }
@@ -2018,13 +2010,13 @@ var hljs = (function () {
       }
 
       function processContinuations() {
-        const list = [];
-        for (let current = top; current !== language; current = current.parent) {
-          if (current.scope) {
-            list.unshift(current.scope);
+        // reopen scopes for modes above the language root (index 0)
+        for (let i = 1; i < modeStack.length; i++) {
+          const scope = modeStack[i].scope;
+          if (scope) {
+            emitter.openNode(scope);
           }
         }
-        list.forEach(item => emitter.openNode(item));
       }
 
       /** @type {{type?: MatchType, index?: number, rule?: Mode}}} */
@@ -2080,12 +2072,15 @@ var hljs = (function () {
           }
         }
 
-        // edge case for when illegal matches $ (end of line) which is technically
+        // edge case for when illegal matches $ (end of line/text) which is technically
         // a 0 width match but not a begin/end match so it's not caught by the
-        // first handler (when ignoreIllegals is true)
+        // first handler (when `ignoreIllegals` is true)
         if (match.type === "illegal" && lexeme === "") {
-          // advance so we aren't stuck in an infinite loop
-          modeBuffer += "\n";
+          if (match.index === codeToHighlight.length) ; else {
+            // matched literal `\n` (with `$`) so we must manually add the newline
+            // itself to the modeBuffer so it is not lost when we advance the cursor
+            modeBuffer += "\n";
+          }
           return 1;
         }
 
@@ -2118,9 +2113,11 @@ var hljs = (function () {
 
       const md = compileLanguage(language);
       let result = '';
+      /** @type {CompiledMode[]} */
+      const modeStack = continuation ? continuation.slice() : [md];
       /** @type {CompiledMode} */
-      let top = continuation || md;
-      /** @type Record<string,CompiledMode> */
+      let top = modeStack[modeStack.length - 1];
+      /** @type Record<string,CompiledMode[]> */
       const continuations = {}; // keep continuations for sub-languages
       const emitter = new options.__emitter(options);
       processContinuations();
@@ -2168,7 +2165,7 @@ var hljs = (function () {
           relevance,
           illegal: false,
           _emitter: emitter,
-          _top: top
+          _top: modeStack
         };
       } catch (err) {
         if (err.message && err.message.includes('Illegal')) {
@@ -2194,7 +2191,7 @@ var hljs = (function () {
             relevance: 0,
             errorRaised: err,
             _emitter: emitter,
-            _top: top
+            _top: modeStack
           };
         } else {
           throw err;
@@ -2214,7 +2211,7 @@ var hljs = (function () {
         value: escape(code),
         illegal: false,
         relevance: 0,
-        _top: PLAINTEXT_LANGUAGE,
+        _top: [PLAINTEXT_LANGUAGE],
         _emitter: new options.__emitter(options)
       };
       result._emitter.addText(code);
@@ -2376,16 +2373,20 @@ var hljs = (function () {
     let wantsHighlight = false;
 
     /**
-     * auto-highlights all pre>code elements on the page
+     * auto-highlights all pre>code elements on the page (or within a given root)
+     *
+     * @param {HighlightAllOptions} [userOptions]
      */
-    function highlightAll() {
+    function highlightAll(userOptions) {
+      const root = (userOptions && userOptions.root) || document;
+
       function boot() {
         // if a highlight was requested before DOM was loaded, do now
-        highlightAll();
+        highlightAll(userOptions);
       }
 
       // if we are called too early in the loading process
-      if (document.readyState === "loading") {
+      if (root === document && document.readyState === "loading") {
         // make sure the event listener is only added once
         if (!wantsHighlight) {
           window.addEventListener('DOMContentLoaded', boot, false);
@@ -2394,7 +2395,7 @@ var hljs = (function () {
         return;
       }
 
-      const blocks = document.querySelectorAll(options.cssSelector);
+      const blocks = root.querySelectorAll(options.cssSelector);
       blocks.forEach(highlightElement);
     }
 
@@ -2604,7 +2605,7 @@ var hljs = (function () {
 
 })();
 if (typeof exports === 'object' && typeof module !== 'undefined') { module.exports = hljs; }
-/*! `1c` grammar compiled for Highlight.js 11.11.1 */
+/*! `1c` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -3066,8 +3067,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     // meta : инструкции препроцессора, директивы компиляции
     const META = {
       className: 'meta',
-
-      begin: '#|&',
+      // convert to lookbehind in v12: begin: /(?<=^[ \t]*)[#&]/
+      begin: /^[ \t]*(?=[#&])/,
+      excludeBegin: true,
       end: '$',
       keywords: {
         $pattern: UNDERSCORE_IDENT_RE,
@@ -3157,7 +3159,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('1c', hljsGrammar);
-  })();/*! `abnf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `abnf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -3249,7 +3251,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('abnf', hljsGrammar);
-  })();/*! `accesslog` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `accesslog` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -3350,7 +3352,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('accesslog', hljsGrammar);
-  })();/*! `actionscript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `actionscript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -3512,7 +3514,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('actionscript', hljsGrammar);
-  })();/*! `ada` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ada` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -3526,7 +3528,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
                the newest standard being Ada2012.
   */
 
-  // We try to support full Ada2012
+  // We try to support full Ada 2022
   //
   // We highlight all appearances of types, keywords, literals (string, char, number, bool)
   // and titles (user defined function/procedure/package)
@@ -3556,7 +3558,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const ID_REGEX = '[A-Za-z](_?[A-Za-z0-9.])*';
 
     // bad chars, only allowed in literals
-    const BAD_CHARS = `[]\\{\\}%#'"`;
+    const BAD_CHARS = `\\{\\}%#'"`;
 
     // Ada doesn't have block comments, only line comments
     const COMMENTS = hljs.COMMENT('--', '$');
@@ -3665,7 +3667,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "do",
       "mod",
       "requeue",
-      "xor"
+      "xor",
+      "parallel"
     ];
 
     return {
@@ -3786,7 +3789,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ada', hljsGrammar);
-  })();/*! `angelscript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `angelscript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -3973,7 +3976,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('angelscript', hljsGrammar);
-  })();/*! `apache` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `apache` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -4087,7 +4090,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('apache', hljsGrammar);
-  })();/*! `applescript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `applescript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -4245,7 +4248,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('applescript', hljsGrammar);
-  })();/*! `arcade` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `arcade` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -4682,7 +4685,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('arcade', hljsGrammar);
-  })();/*! `arduino` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `arduino` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -4731,9 +4734,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           end: '\'',
           illegal: '.'
         },
+        // https://en.cppreference.com/w/cpp/language/string_literal
+        // a d-char-sequence never contains parentheses, backslashes or whitespace;
+        // quotes are excluded as well so the closing delimiter cannot swallow the
+        // quote that actually terminates the literal
         hljs.END_SAME_AS_BEGIN({
-          begin: /(?:u8?|U|L)?R"([^()\\ ]{0,16})\(/,
-          end: /\)([^()\\ ]{0,16})"/
+          begin: /(?:u8?|U|L)?R"([^()\\\s"]{0,16})\(/,
+          end: /\)([^()\\\s"]{0,16})"/
         })
       ]
     };
@@ -4746,12 +4753,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           "[+-]?(?:" // Leading sign.
             // Decimal.
             + "(?:"
-              +"[0-9](?:'?[0-9])*\\.(?:[0-9](?:'?[0-9])*)?"
+              + "\\b[0-9](?:'?[0-9])*\\.(?:[0-9](?:'?[0-9])*)?"
               + "|\\.[0-9](?:'?[0-9])*"
             + ")(?:[Ee][+-]?[0-9](?:'?[0-9])*)?"
-            + "|[0-9](?:'?[0-9])*[Ee][+-]?[0-9](?:'?[0-9])*"
+            + "|\\b[0-9](?:'?[0-9])*[Ee][+-]?[0-9](?:'?[0-9])*"
             // Hexadecimal.
-            + "|0[Xx](?:"
+            + "|\\b0[Xx](?:"
               +"[0-9A-Fa-f](?:'?[0-9A-Fa-f])*(?:\\.(?:[0-9A-Fa-f](?:'?[0-9A-Fa-f])*)?)?"
               + "|\\.[0-9A-Fa-f](?:'?[0-9A-Fa-f])*"
             + ")[Pp][+-]?[0-9](?:'?[0-9])*"
@@ -4783,21 +4790,27 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       relevance: 0
     };
 
-    const PREPROCESSOR = {
-      className: 'meta',
-      begin: /#\s*[a-z]+\b/,
+    // `#include` is the only preprocessor directive that takes an angle-bracket
+    // quoted header (`#include <header>`). Scoping that rule to `#include` keeps
+    // the greedy `<...>` match from eating a `>` that belongs to the body of
+    // another directive (e.g. `#define what do { cout << ">"; } while (0)`),
+    // which would otherwise leave an unbalanced `"` and break highlighting for
+    // the rest of the file. See issue #3505.
+    const PREPROCESSOR_INCLUDE = {
+      scope: 'meta',
+      begin: /#\s*include\b/,
       end: /$/,
-      keywords: { keyword:
-          'if else elif endif define undef warning error line '
-          + 'pragma _Pragma ifdef ifndef include' },
+      keywords: [
+        'include'
+      ],
       contains: [
         {
+          // the `\` at the end of a line signaling continuation
           begin: /\\\n/,
-          relevance: 0
         },
-        hljs.inherit(STRINGS, { className: 'string' }),
+        STRINGS,
         {
-          className: 'string',
+          scope: 'string',
           begin: /<.*?>/
         },
         C_LINE_COMMENT_MODE,
@@ -4805,13 +4818,82 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       ]
     };
 
+    const CONTINUED_PREPROCESSOR_NUMBER = {
+      scope: 'number',
+      begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)+/
+    };
+
+    const UNHIGHLIGHTED_PREPROCESSOR_NUMBER = {
+      begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)*/
+    };
+
+    const PREPROCESSOR_CONTAINS = [
+      {
+        begin: /\\\n/,
+        relevance: 0
+      },
+      hljs.inherit(STRINGS, { className: 'string' }),
+      C_LINE_COMMENT_MODE,
+      hljs.C_BLOCK_COMMENT_MODE
+    ];
+
+    const PREPROCESSOR = {
+      className: 'meta',
+      end: /$/,
+      keywords: [
+        'if',
+        'else',
+        'elif',
+        'embed',
+        'endif',
+        'define',
+        'undef',
+        'warning',
+        'error',
+        'line',
+        'pragma',
+        '_Pragma',
+        'ifdef',
+        'ifndef',
+        'elifdef',
+        'elifndef',
+        'include'
+      ],
+      variants: [
+        {
+          begin: /#\s*define\b/,
+          contains: [
+            CONTINUED_PREPROCESSOR_NUMBER,
+            NUMBERS,
+            ...PREPROCESSOR_CONTAINS
+          ]
+        },
+        {
+          begin: /#\s*[a-z]+\b/,
+          contains: [
+            UNHIGHLIGHTED_PREPROCESSOR_NUMBER,
+            ...PREPROCESSOR_CONTAINS
+          ]
+        }
+      ]
+    };
+
+    const PREPROCESSORS = [
+      PREPROCESSOR_INCLUDE,
+      PREPROCESSOR
+    ];
+
     const TITLE_MODE = {
       className: 'title',
       begin: regex.optional(NAMESPACE_RE) + hljs.IDENT_RE,
       relevance: 0
     };
 
-    const FUNCTION_TITLE = regex.optional(NAMESPACE_RE) + hljs.IDENT_RE + '\\s*\\(';
+    // Bounded on purpose: an unbounded quantifier here consumes an arbitrarily
+    // long run of words, and when no function title follows it the engine retries
+    // the title at every token boundary of that run - quadratic in the size of
+    // the document.  See #4362.
+    const MAX_FUNCTION_TYPE_TOKENS = 12;
 
     // https://en.cppreference.com/w/cpp/keyword
     const RESERVED_KEYWORDS = [
@@ -4840,6 +4922,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'constexpr',
       'constinit',
       'continue',
+      'contract_assert',
       'decltype',
       'default',
       'delete',
@@ -4870,8 +4953,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'or',
       'or_eq',
       'override',
+      'pre',
       'private',
       'protected',
+      'post',
       'public',
       'reflexpr',
       'register',
@@ -4901,8 +4986,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'volatile',
       'while',
       'xor',
-      'xor_eq'
+      'xor_eq',
+      '_Atomic',
+      '_BitInt'
     ];
+
+    // WHY: strip `|N` relevance suffixes (e.g. const_cast|10) so `|10` is not
+    // compiled as an extra empty/numeric alternative in this lookahead.
+    const FUNCTION_TITLE = regex.optional(NAMESPACE_RE)
+      + `\\b(?!(?:${RESERVED_KEYWORDS.map((k) => k.replace(/\|\d+/, '')).join('|')})\\b)`
+      + hljs.IDENT_RE + '\\s*\\(';
 
     // https://en.cppreference.com/w/cpp/keyword
     const RESERVED_TYPES = [
@@ -5106,26 +5199,25 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       _type_hints: TYPE_HINTS
     };
 
+    const RESERVED_KEYWORD_RE = regex.either(
+      ...RESERVED_KEYWORDS.map(keyword => keyword.replace(/\|\d+$/, ''))
+    );
+
     const FUNCTION_DISPATCH = {
-      className: 'function.dispatch',
-      relevance: 0,
+      scope: 'function.dispatch',
       keywords: {
         // Only for relevance, not highlighting.
         _hint: FUNCTION_HINTS },
       begin: regex.concat(
         /\b/,
-        /(?!decltype)/,
-        /(?!if)/,
-        /(?!for)/,
-        /(?!switch)/,
-        /(?!while)/,
+        `(?!${RESERVED_KEYWORD_RE}\\b)`,
         hljs.IDENT_RE,
         regex.lookahead(/(<[^<>]+>|)\s*\(/))
     };
 
     const EXPRESSION_CONTAINS = [
       FUNCTION_DISPATCH,
-      PREPROCESSOR,
+      ...PREPROCESSORS,
       CPP_PRIMITIVE_TYPES,
       C_LINE_COMMENT_MODE,
       hljs.C_BLOCK_COMMENT_MODE,
@@ -5166,7 +5258,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const FUNCTION_DECLARATION = {
       className: 'function',
-      begin: '(' + FUNCTION_TYPE_RE + '[\\*&\\s]+)+' + FUNCTION_TITLE,
+      begin: '(' + FUNCTION_TYPE_RE + '[\\*&\\s]+){1,' + MAX_FUNCTION_TYPE_TOKENS + '}' + FUNCTION_TITLE,
       returnBegin: true,
       end: /[{;=]/,
       excludeEnd: true,
@@ -5237,7 +5329,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         CPP_PRIMITIVE_TYPES,
         C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE,
-        PREPROCESSOR
+        ...PREPROCESSORS
       ]
     };
 
@@ -5261,7 +5353,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         FUNCTION_DISPATCH,
         EXPRESSION_CONTAINS,
         [
-          PREPROCESSOR,
+          ...PREPROCESSORS,
           { // containers: ie, `vector <int> rooms (9);`
             begin: '\\b(deque|list|queue|priority_queue|pair|stack|vector|map|set|bitset|multiset|multimap|unordered_map|unordered_set|unordered_multiset|unordered_multimap|array|tuple|optional|variant|function|flat_map|flat_set)\\s*<(?!<)',
             end: '>',
@@ -5699,7 +5791,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('arduino', hljsGrammar);
-  })();/*! `armasm` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `armasm` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -5832,7 +5924,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('armasm', hljsGrammar);
-  })();/*! `asciidoc` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `asciidoc` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -6102,7 +6194,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('asciidoc', hljsGrammar);
-  })();/*! `aspectj` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `aspectj` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -6342,7 +6434,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('aspectj', hljsGrammar);
-  })();/*! `autohotkey` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `autohotkey` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -6426,7 +6518,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('autohotkey', hljsGrammar);
-  })();/*! `autoit` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `autoit` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -6613,7 +6705,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('autoit', hljsGrammar);
-  })();/*! `avrasm` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `avrasm` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -6700,7 +6792,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('avrasm', hljsGrammar);
-  })();/*! `awk` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `awk` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -6777,7 +6869,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('awk', hljsGrammar);
-  })();/*! `axapta` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `axapta` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -6974,7 +7066,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('axapta', hljsGrammar);
-  })();/*! `bash` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `bash` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -7019,17 +7111,26 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       end: /\)/,
       contains: [ hljs.BACKSLASH_ESCAPE ]
     };
-    const COMMENT = hljs.inherit(
-      hljs.COMMENT(),
-      {
-        match: [
-          /(^|\s)/,
-          /#.*$/
-        ],
-        scope: {
-          2: 'comment'
-        }
+    // a comment begins at the start of a line or after whitespace,
+    // `foo#bar` (as in `nix run nixpkgs#btop`) is not a comment
+    function COMMENT_BOUNDARY_CALLBACK(match, response) {
+      if (match.index === 0) {
+        return;
       }
+
+      const charBeforeMatch = match.input[match.index - 1];
+      if (/\s/.test(charBeforeMatch)) {
+        return;
+      }
+
+      response.ignoreMatch();
+    }
+
+    // note: we can not use an array `match` + `scope: {}` here as that
+    // would silently drop the `contains` of COMMENT() (ie. doctags)
+    const COMMENT = hljs.inherit(
+      hljs.COMMENT(/#/, /$/),
+      { 'on:begin': COMMENT_BOUNDARY_CALLBACK }
     );
     const HERE_DOC = {
       begin: /<<-?\s*(?=\w+)/,
@@ -7091,11 +7192,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       relevance: 10
     });
     const FUNCTION = {
-      className: 'function',
-      begin: /\w[\w\d_]*\s*\(\s*\)\s*\{/,
+      scope: 'function',
+      begin: /\b\w+\s*\(\s*\)\s*\{/,
       returnBegin: true,
-      contains: [ hljs.inherit(hljs.TITLE_MODE, { begin: /\w[\w\d_]*/ }) ],
+      contains: [ hljs.inherit(hljs.TITLE_MODE, { begin: /\w+/ }) ],
       relevance: 0
+    };
+
+    const BASH_ARGUMENTS = {
+      match: [ /\s/, /-{1,2}[\w-]+/ ],
+      scope: { 2: "attr" }
     };
 
     const KEYWORDS = [
@@ -7376,6 +7482,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         FUNCTION,
         ARITHMETIC,
         COMMENT,
+        BASH_ARGUMENTS,
         HERE_DOC,
         PATH_MODE,
         QUOTE_STRING,
@@ -7392,7 +7499,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('bash', hljsGrammar);
-  })();/*! `basic` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `basic` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -7637,7 +7744,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('basic', hljsGrammar);
-  })();/*! `bnf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `bnf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -7685,7 +7792,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('bnf', hljsGrammar);
-  })();/*! `brainfuck` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `brainfuck` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -7748,7 +7855,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('brainfuck', hljsGrammar);
-  })();/*! `c` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `c` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -7776,11 +7883,53 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     + ')';
 
 
+    // C11 <stdatomic.h> atomic type names. This is an explicit whitelist so that
+    // C11 atomic *functions* (atomic_init, atomic_store, atomic_load,
+    // atomic_fetch_add, ...) are not mistakenly highlighted as types. See #3837.
+    const ATOMIC_TYPES = regex.concat(/\batomic_/, regex.either(
+      'bool',
+      'char',
+      'schar',
+      'uchar',
+      'short',
+      'ushort',
+      'int',
+      'uint',
+      'long',
+      'ulong',
+      'llong',
+      'ullong',
+      'char16_t',
+      'char32_t',
+      'wchar_t',
+      'int_least8_t',
+      'uint_least8_t',
+      'int_least16_t',
+      'uint_least16_t',
+      'int_least32_t',
+      'uint_least32_t',
+      'int_least64_t',
+      'uint_least64_t',
+      'int_fast8_t',
+      'uint_fast8_t',
+      'int_fast16_t',
+      'uint_fast16_t',
+      'int_fast32_t',
+      'uint_fast32_t',
+      'int_fast64_t',
+      'uint_fast64_t',
+      'intptr_t',
+      'uintptr_t',
+      'size_t',
+      'ptrdiff_t',
+      'intmax_t',
+      'uintmax_t'
+    ), /\b/);
     const TYPES = {
       className: 'type',
       variants: [
         { begin: '\\b[a-z\\d_]*_t\\b' },
-        { match: /\batomic_[a-z]{3,6}\b/ }
+        { match: ATOMIC_TYPES }
       ]
 
     };
@@ -7802,9 +7951,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           end: '\'',
           illegal: '.'
         },
+        // https://en.cppreference.com/w/cpp/language/string_literal
+        // a d-char-sequence never contains parentheses, backslashes or whitespace;
+        // quotes are excluded as well so the closing delimiter cannot swallow the
+        // quote that actually terminates the literal
         hljs.END_SAME_AS_BEGIN({
-          begin: /(?:u8?|U|L)?R"([^()\\ ]{0,16})\(/,
-          end: /\)([^()\\ ]{0,16})"/
+          begin: /(?:u8?|U|L)?R"([^()\\\s"]{0,16})\(/,
+          end: /\)([^()\\\s"]{0,16})"/
         })
       ]
     };
@@ -7819,28 +7972,81 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     ],
       relevance: 0
     };  
+
+    const CONTINUED_PREPROCESSOR_NUMBER = {
+      scope: 'number',
+      begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)+/
+    };
+
+    const UNHIGHLIGHTED_PREPROCESSOR_NUMBER = {
+      begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)*/
+    };
+
+    const PREPROCESSOR_CONTAINS = [
+      {
+        begin: /\\\n/,
+        relevance: 0
+      },
+      hljs.inherit(STRINGS, { className: 'string' }),
+      C_LINE_COMMENT_MODE,
+      hljs.C_BLOCK_COMMENT_MODE
+    ];
     
-    const PREPROCESSOR = {
-      className: 'meta',
-      begin: /#\s*[a-z]+\b/,
+    // `#include` is the only preprocessor directive that takes an angle-bracket
+    // quoted header (`#include <header>`). Scoping that rule to `#include` keeps
+    // the greedy `<...>` match from eating a `>` that belongs to the body of
+    // another directive (e.g. `#define what do { cout << ">"; } while (0)`),
+    // which would otherwise leave an unbalanced `"` and break highlighting for
+    // the rest of the file. See issue #3505.
+    const PREPROCESSOR_INCLUDE = {
+      scope: 'meta',
+      begin: /#\s*include\b/,
       end: /$/,
-      keywords: { keyword:
-          'if else elif endif define undef warning error line '
-          + 'pragma _Pragma ifdef ifndef elifdef elifndef include' },
+      keywords: { keyword: 'include' },
       contains: [
         {
+          // the `\` at the end of a line signaling continuation
           begin: /\\\n/,
-          relevance: 0
         },
-        hljs.inherit(STRINGS, { className: 'string' }),
+        STRINGS,
         {
-          className: 'string',
+          scope: 'string',
           begin: /<.*?>/
         },
         C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE
       ]
     };
+
+    const PREPROCESSOR = {
+      className: 'meta',
+      end: /$/,
+      keywords: { keyword:
+          'if else elif endif define undef warning error line '
+          + 'pragma _Pragma ifdef ifndef elifdef elifndef include' },
+      variants: [
+        {
+          begin: /#\s*define\b/,
+          contains: [
+            CONTINUED_PREPROCESSOR_NUMBER,
+            NUMBERS,
+            ...PREPROCESSOR_CONTAINS
+          ]
+        },
+        {
+          begin: /#\s*[a-z]+\b/,
+          contains: [
+            UNHIGHLIGHTED_PREPROCESSOR_NUMBER,
+            ...PREPROCESSOR_CONTAINS
+          ]
+        }
+      ]
+    };
+
+    const PREPROCESSORS = [
+      PREPROCESSOR_INCLUDE,
+      PREPROCESSOR
+    ];
 
     const TITLE_MODE = {
       className: 'title',
@@ -7849,6 +8055,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     };
 
     const FUNCTION_TITLE = regex.optional(NAMESPACE_RE) + hljs.IDENT_RE + '\\s*\\(';
+    // Bounded on purpose: an unbounded quantifier here consumes an arbitrarily
+    // long run of words, and when no function title follows it the engine retries
+    // the title at every token boundary of that run - quadratic in the size of
+    // the document.  See #4362.
+    const MAX_FUNCTION_TYPE_TOKENS = 12;
 
     const C_KEYWORDS = [
       "asm",
@@ -7932,24 +8143,102 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "imaginary"
     ];
 
+    const C_LITERALS = [
+      "true",
+      "false",
+      "NULL"
+    ];
+
+    // C library names only. C++ std types belong in cpp.js (#4103).
+    const C_BUILT_INS = [
+      "stdin",
+      "stdout",
+      "stderr",
+      "abort",
+      "abs",
+      "acos",
+      "asin",
+      "atan2",
+      "atan",
+      "calloc",
+      "ceil",
+      "cosh",
+      "cos",
+      "exit",
+      "exp",
+      "fabs",
+      "floor",
+      "fmod",
+      "fprintf",
+      "fputs",
+      "free",
+      "frexp",
+      "fscanf",
+      "isalnum",
+      "isalpha",
+      "iscntrl",
+      "isdigit",
+      "isgraph",
+      "islower",
+      "isprint",
+      "ispunct",
+      "isspace",
+      "isupper",
+      "isxdigit",
+      "tolower",
+      "toupper",
+      "labs",
+      "ldexp",
+      "log10",
+      "log",
+      "malloc",
+      "realloc",
+      "memchr",
+      "memcmp",
+      "memcpy",
+      "memset",
+      "modf",
+      "pow",
+      "printf",
+      "putchar",
+      "puts",
+      "scanf",
+      "sinh",
+      "sin",
+      "snprintf",
+      "sprintf",
+      "sqrt",
+      "sscanf",
+      "strcat",
+      "strchr",
+      "strcmp",
+      "strcpy",
+      "strcspn",
+      "strlen",
+      "strncat",
+      "strncmp",
+      "strncpy",
+      "strpbrk",
+      "strrchr",
+      "strspn",
+      "strstr",
+      "tanh",
+      "tan",
+      "vfprintf",
+      "vprintf",
+      "vsprintf"
+    ];
+
     const KEYWORDS = {
       keyword: C_KEYWORDS,
       type: C_TYPES,
-      literal: 'true false NULL',
+      literal: C_LITERALS,
       // TODO: apply hinting work similar to what was done in cpp.js
-      built_in: 'std string wstring cin cout cerr clog stdin stdout stderr stringstream istringstream ostringstream '
-        + 'auto_ptr deque list queue stack vector map set pair bitset multiset multimap unordered_set '
-        + 'unordered_map unordered_multiset unordered_multimap priority_queue make_pair array shared_ptr abort terminate abs acos '
-        + 'asin atan2 atan calloc ceil cosh cos exit exp fabs floor fmod fprintf fputs free frexp '
-        + 'fscanf future isalnum isalpha iscntrl isdigit isgraph islower isprint ispunct isspace isupper '
-        + 'isxdigit tolower toupper labs ldexp log10 log malloc realloc memchr memcmp memcpy memset modf pow '
-        + 'printf putchar puts scanf sinh sin snprintf sprintf sqrt sscanf strcat strchr strcmp '
-        + 'strcpy strcspn strlen strncat strncmp strncpy strpbrk strrchr strspn strstr tanh tan '
-        + 'vfprintf vprintf vsprintf endl initializer_list unique_ptr',
+      built_in: C_BUILT_INS
     };
 
     const EXPRESSION_CONTAINS = [
-      PREPROCESSOR,
+      ...PREPROCESSORS,
       TYPES,
       C_LINE_COMMENT_MODE,
       hljs.C_BLOCK_COMMENT_MODE,
@@ -7989,7 +8278,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     };
 
     const FUNCTION_DECLARATION = {
-      begin: '(' + FUNCTION_TYPE_RE + '[\\*&\\s]+)+' + FUNCTION_TITLE,
+      begin: '(' + FUNCTION_TYPE_RE + '[\\*&\\s]+){1,' + MAX_FUNCTION_TYPE_TOKENS + '}' + FUNCTION_TITLE,
       returnBegin: true,
       end: /[{;=]/,
       excludeEnd: true,
@@ -8045,7 +8334,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         TYPES,
         C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE,
-        PREPROCESSOR
+        ...PREPROCESSORS
       ]
     };
 
@@ -8062,7 +8351,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         FUNCTION_DECLARATION,
         EXPRESSION_CONTAINS,
         [
-          PREPROCESSOR,
+          ...PREPROCESSORS,
           {
             begin: hljs.IDENT_RE + '::',
             keywords: KEYWORDS
@@ -8090,7 +8379,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('c', hljsGrammar);
-  })();/*! `cal` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `cal` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -8259,7 +8548,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('cal', hljsGrammar);
-  })();/*! `capnproto` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `capnproto` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -8367,7 +8656,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('capnproto', hljsGrammar);
-  })();/*! `ceylon` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ceylon` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -8516,7 +8805,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ceylon', hljsGrammar);
-  })();/*! `clean` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `clean` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -8592,7 +8881,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('clean', hljsGrammar);
-  })();/*! `clojure` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `clojure` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -8785,7 +9074,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('clojure', hljsGrammar);
-  })();/*! `clojure-repl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `clojure-repl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -8821,7 +9110,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('clojure-repl', hljsGrammar);
-  })();/*! `cmake` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `cmake` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -8842,8 +9131,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       case_insensitive: true,
       keywords: { keyword:
           // scripting commands
-          'break cmake_host_system_information cmake_minimum_required cmake_parse_arguments '
-          + 'cmake_policy configure_file continue elseif else endforeach endfunction endif endmacro '
+          'block break cmake_host_system_information cmake_minimum_required cmake_parse_arguments '
+          + 'cmake_policy configure_file continue elseif else endblock endforeach endfunction endif endmacro '
           + 'endwhile execute_process file find_file find_library find_package find_path '
           + 'find_program foreach function get_cmake_property get_directory_property '
           + 'get_filename_component get_property if include include_guard list macro '
@@ -8884,7 +9173,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         hljs.COMMENT(/#\[\[/, /]]/),
         hljs.HASH_COMMENT_MODE,
         hljs.QUOTE_STRING_MODE,
-        hljs.NUMBER_MODE
+        {
+          scope: 'number',
+          begin: /\b\d+(\.\d+)?\b/,
+          relevance: 0
+        }
       ]
     };
   }
@@ -8894,7 +9187,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('cmake', hljsGrammar);
-  })();/*! `coffeescript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `coffeescript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -9271,14 +9564,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('coffeescript', hljsGrammar);
-  })();/*! `coq` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `coq` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
   /*
-  Language: Coq
-  Author: Stephan Boyer <stephan@stephanboyer.com>
+  Language: Rocq
+  Authors: Stephan Boyer <stephan@stephanboyer.com>, Martin Bodin <martin.bodin@inria.fr>
   Category: functional
   Website: https://coq.inria.fr
   */
@@ -9286,41 +9579,24 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   /** @type LanguageFn */
   function coq(hljs) {
     const KEYWORDS = [
-      "_|0",
-      "as",
-      "at",
-      "cofix",
-      "else",
-      "end",
-      "exists",
-      "exists2",
-      "fix",
-      "for",
-      "forall",
-      "fun",
-      "if",
-      "IF",
-      "in",
-      "let",
-      "match",
-      "mod",
-      "Prop",
-      "return",
-      "Set",
-      "then",
-      "Type",
-      "using",
-      "where",
-      "with",
+      "Definitional",
+      "Fail",
+      "Primitive",
+      "StrictProp",
+      "UIP",
+      "is",
+      "of",
       "Abort",
       "About",
       "Add",
       "Admit",
       "Admitted",
       "All",
+      "Allow",
       "Arguments",
       "Assumptions",
       "Axiom",
+      "Axioms",
       "Back",
       "BackTo",
       "Backtrack",
@@ -9332,17 +9608,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Class",
       "Classes",
       "Close",
-      "Coercion",
-      "Coercions",
       "CoFixpoint",
       "CoInductive",
+      "Coercion",
+      "Coercions",
       "Collection",
       "Combined",
       "Compute",
       "Conjecture",
       "Conjectures",
       "Constant",
-      "constr",
       "Constraint",
       "Constructors",
       "Context",
@@ -9357,7 +9632,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Dependent",
       "Derive",
       "Drop",
-      "eauto",
       "End",
       "Equality",
       "Eval",
@@ -9366,7 +9640,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Existentials",
       "Existing",
       "Export",
-      "exporting",
       "Extern",
       "Extract",
       "Extraction",
@@ -9376,7 +9649,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "File",
       "Fixpoint",
       "Focus",
-      "for",
       "From",
       "Function",
       "Functional",
@@ -9393,7 +9665,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Hints",
       "Hypotheses",
       "Hypothesis",
-      "ident",
+      "IF",
       "Identity",
       "If",
       "Immediate",
@@ -9443,7 +9715,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Parametric",
       "Path",
       "Paths",
-      "pattern",
       "Polymorphic",
       "Preterm",
       "Print",
@@ -9451,6 +9722,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Program",
       "Projections",
       "Proof",
+      "Prop",
       "Proposition",
       "Pwd",
       "Qed",
@@ -9471,6 +9743,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Right",
       "Ring",
       "Rings",
+      "SProp",
       "Save",
       "Scheme",
       "Scope",
@@ -9514,16 +9787,54 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Universes",
       "Unset",
       "Unshelve",
-      "using",
       "Variable",
       "Variables",
       "Variant",
       "Verbose",
       "Visibility",
+      "_|0",
+      "as",
+      "at",
+      "cofix",
+      "constr",
+      "eauto",
+      "else",
+      "end",
+      "exists",
+      "exists2",
+      "exporting",
+      "fix",
+      "for",
+      "forall",
+      "fun",
+      "ident",
+      "if",
+      "in",
+      "let",
+      "match",
+      "mod",
+      "pattern",
+      "return",
+      "then",
+      "using",
       "where",
       "with"
     ];
     const BUILT_INS = [
+      "associativity",
+      "congr",
+      "done",
+      "have",
+      "last",
+      "level",
+      "loss",
+      "next",
+      "no",
+      "suff",
+      "suffices",
+      "unlock",
+      "without",
+      "wlog",
       "abstract",
       "absurd",
       "admit",
@@ -9566,8 +9877,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "destruct",
       "destruction",
       "dintuition",
-      "discriminate",
       "discrR",
+      "discriminate",
       "do",
       "double",
       "dtauto",
@@ -9699,7 +10010,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "with"
     ];
     return {
-      name: 'Coq',
+      name: 'Rocq',
+      aliases: [ 'rocq' ],
       keywords: {
         keyword: KEYWORDS,
         built_in: BUILT_INS
@@ -9725,7 +10037,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('coq', hljsGrammar);
-  })();/*! `cos` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `cos` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -9874,7 +10186,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('cos', hljsGrammar);
-  })();/*! `cpp` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `cpp` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -9923,9 +10235,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           end: '\'',
           illegal: '.'
         },
+        // https://en.cppreference.com/w/cpp/language/string_literal
+        // a d-char-sequence never contains parentheses, backslashes or whitespace;
+        // quotes are excluded as well so the closing delimiter cannot swallow the
+        // quote that actually terminates the literal
         hljs.END_SAME_AS_BEGIN({
-          begin: /(?:u8?|U|L)?R"([^()\\ ]{0,16})\(/,
-          end: /\)([^()\\ ]{0,16})"/
+          begin: /(?:u8?|U|L)?R"([^()\\\s"]{0,16})\(/,
+          end: /\)([^()\\\s"]{0,16})"/
         })
       ]
     };
@@ -9938,12 +10254,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           "[+-]?(?:" // Leading sign.
             // Decimal.
             + "(?:"
-              +"[0-9](?:'?[0-9])*\\.(?:[0-9](?:'?[0-9])*)?"
+              + "\\b[0-9](?:'?[0-9])*\\.(?:[0-9](?:'?[0-9])*)?"
               + "|\\.[0-9](?:'?[0-9])*"
             + ")(?:[Ee][+-]?[0-9](?:'?[0-9])*)?"
-            + "|[0-9](?:'?[0-9])*[Ee][+-]?[0-9](?:'?[0-9])*"
+            + "|\\b[0-9](?:'?[0-9])*[Ee][+-]?[0-9](?:'?[0-9])*"
             // Hexadecimal.
-            + "|0[Xx](?:"
+            + "|\\b0[Xx](?:"
               +"[0-9A-Fa-f](?:'?[0-9A-Fa-f])*(?:\\.(?:[0-9A-Fa-f](?:'?[0-9A-Fa-f])*)?)?"
               + "|\\.[0-9A-Fa-f](?:'?[0-9A-Fa-f])*"
             + ")[Pp][+-]?[0-9](?:'?[0-9])*"
@@ -9975,21 +10291,27 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       relevance: 0
     };
 
-    const PREPROCESSOR = {
-      className: 'meta',
-      begin: /#\s*[a-z]+\b/,
+    // `#include` is the only preprocessor directive that takes an angle-bracket
+    // quoted header (`#include <header>`). Scoping that rule to `#include` keeps
+    // the greedy `<...>` match from eating a `>` that belongs to the body of
+    // another directive (e.g. `#define what do { cout << ">"; } while (0)`),
+    // which would otherwise leave an unbalanced `"` and break highlighting for
+    // the rest of the file. See issue #3505.
+    const PREPROCESSOR_INCLUDE = {
+      scope: 'meta',
+      begin: /#\s*include\b/,
       end: /$/,
-      keywords: { keyword:
-          'if else elif endif define undef warning error line '
-          + 'pragma _Pragma ifdef ifndef include' },
+      keywords: [
+        'include'
+      ],
       contains: [
         {
+          // the `\` at the end of a line signaling continuation
           begin: /\\\n/,
-          relevance: 0
         },
-        hljs.inherit(STRINGS, { className: 'string' }),
+        STRINGS,
         {
-          className: 'string',
+          scope: 'string',
           begin: /<.*?>/
         },
         C_LINE_COMMENT_MODE,
@@ -9997,13 +10319,82 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       ]
     };
 
+    const CONTINUED_PREPROCESSOR_NUMBER = {
+      scope: 'number',
+      begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)+/
+    };
+
+    const UNHIGHLIGHTED_PREPROCESSOR_NUMBER = {
+      begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)*/
+    };
+
+    const PREPROCESSOR_CONTAINS = [
+      {
+        begin: /\\\n/,
+        relevance: 0
+      },
+      hljs.inherit(STRINGS, { className: 'string' }),
+      C_LINE_COMMENT_MODE,
+      hljs.C_BLOCK_COMMENT_MODE
+    ];
+
+    const PREPROCESSOR = {
+      className: 'meta',
+      end: /$/,
+      keywords: [
+        'if',
+        'else',
+        'elif',
+        'embed',
+        'endif',
+        'define',
+        'undef',
+        'warning',
+        'error',
+        'line',
+        'pragma',
+        '_Pragma',
+        'ifdef',
+        'ifndef',
+        'elifdef',
+        'elifndef',
+        'include'
+      ],
+      variants: [
+        {
+          begin: /#\s*define\b/,
+          contains: [
+            CONTINUED_PREPROCESSOR_NUMBER,
+            NUMBERS,
+            ...PREPROCESSOR_CONTAINS
+          ]
+        },
+        {
+          begin: /#\s*[a-z]+\b/,
+          contains: [
+            UNHIGHLIGHTED_PREPROCESSOR_NUMBER,
+            ...PREPROCESSOR_CONTAINS
+          ]
+        }
+      ]
+    };
+
+    const PREPROCESSORS = [
+      PREPROCESSOR_INCLUDE,
+      PREPROCESSOR
+    ];
+
     const TITLE_MODE = {
       className: 'title',
       begin: regex.optional(NAMESPACE_RE) + hljs.IDENT_RE,
       relevance: 0
     };
 
-    const FUNCTION_TITLE = regex.optional(NAMESPACE_RE) + hljs.IDENT_RE + '\\s*\\(';
+    // Bounded on purpose: an unbounded quantifier here consumes an arbitrarily
+    // long run of words, and when no function title follows it the engine retries
+    // the title at every token boundary of that run - quadratic in the size of
+    // the document.  See #4362.
+    const MAX_FUNCTION_TYPE_TOKENS = 12;
 
     // https://en.cppreference.com/w/cpp/keyword
     const RESERVED_KEYWORDS = [
@@ -10032,6 +10423,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'constexpr',
       'constinit',
       'continue',
+      'contract_assert',
       'decltype',
       'default',
       'delete',
@@ -10062,8 +10454,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'or',
       'or_eq',
       'override',
+      'pre',
       'private',
       'protected',
+      'post',
       'public',
       'reflexpr',
       'register',
@@ -10093,8 +10487,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'volatile',
       'while',
       'xor',
-      'xor_eq'
+      'xor_eq',
+      '_Atomic',
+      '_BitInt'
     ];
+
+    // WHY: strip `|N` relevance suffixes (e.g. const_cast|10) so `|10` is not
+    // compiled as an extra empty/numeric alternative in this lookahead.
+    const FUNCTION_TITLE = regex.optional(NAMESPACE_RE)
+      + `\\b(?!(?:${RESERVED_KEYWORDS.map((k) => k.replace(/\|\d+/, '')).join('|')})\\b)`
+      + hljs.IDENT_RE + '\\s*\\(';
 
     // https://en.cppreference.com/w/cpp/keyword
     const RESERVED_TYPES = [
@@ -10298,26 +10700,25 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       _type_hints: TYPE_HINTS
     };
 
+    const RESERVED_KEYWORD_RE = regex.either(
+      ...RESERVED_KEYWORDS.map(keyword => keyword.replace(/\|\d+$/, ''))
+    );
+
     const FUNCTION_DISPATCH = {
-      className: 'function.dispatch',
-      relevance: 0,
+      scope: 'function.dispatch',
       keywords: {
         // Only for relevance, not highlighting.
         _hint: FUNCTION_HINTS },
       begin: regex.concat(
         /\b/,
-        /(?!decltype)/,
-        /(?!if)/,
-        /(?!for)/,
-        /(?!switch)/,
-        /(?!while)/,
+        `(?!${RESERVED_KEYWORD_RE}\\b)`,
         hljs.IDENT_RE,
         regex.lookahead(/(<[^<>]+>|)\s*\(/))
     };
 
     const EXPRESSION_CONTAINS = [
       FUNCTION_DISPATCH,
-      PREPROCESSOR,
+      ...PREPROCESSORS,
       CPP_PRIMITIVE_TYPES,
       C_LINE_COMMENT_MODE,
       hljs.C_BLOCK_COMMENT_MODE,
@@ -10358,7 +10759,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const FUNCTION_DECLARATION = {
       className: 'function',
-      begin: '(' + FUNCTION_TYPE_RE + '[\\*&\\s]+)+' + FUNCTION_TITLE,
+      begin: '(' + FUNCTION_TYPE_RE + '[\\*&\\s]+){1,' + MAX_FUNCTION_TYPE_TOKENS + '}' + FUNCTION_TITLE,
       returnBegin: true,
       end: /[{;=]/,
       excludeEnd: true,
@@ -10429,7 +10830,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         CPP_PRIMITIVE_TYPES,
         C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE,
-        PREPROCESSOR
+        ...PREPROCESSORS
       ]
     };
 
@@ -10453,7 +10854,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         FUNCTION_DISPATCH,
         EXPRESSION_CONTAINS,
         [
-          PREPROCESSOR,
+          ...PREPROCESSORS,
           { // containers: ie, `vector <int> rooms (9);`
             begin: '\\b(deque|list|queue|priority_queue|pair|stack|vector|map|set|bitset|multiset|multimap|unordered_map|unordered_set|unordered_multiset|unordered_multimap|array|tuple|optional|variant|function|flat_map|flat_set)\\s*<(?!<)',
             end: '>',
@@ -10488,7 +10889,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('cpp', hljsGrammar);
-  })();/*! `crmsh` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `crmsh` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -10597,7 +10998,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('crmsh', hljsGrammar);
-  })();/*! `crystal` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `crystal` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -10758,16 +11159,23 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             hljs.BACKSLASH_ESCAPE,
             SUBST
           ],
-          variants: [
-            {
-              begin: '//[a-z]*',
-              relevance: 0
-            },
-            {
-              begin: '/(?!\\/)',
-              end: '/[a-z]*'
-            }
-          ]
+          // Unlike Ruby, Crystal has no "empty regex" (`//`) literal syntax,
+          // since `//` is already used for integer division. Treating it as
+          // a regex here would also make this variant swallow the rest of
+          // the line (or file) whenever `//` appears at the start of a
+          // statement, since there would be no closing delimiter to match.
+          //
+          // INTEGER_DIVISION (above, given priority over this REGEXP mode)
+          // already handles the common case where `//` starts matching at the
+          // same position as this mode, e.g. mid-expression like
+          // `something // 4`. But this outer REGEXP mode's `begin` can also
+          // start matching one character earlier, at a preceding newline
+          // (via its `\n` alternative), when `//`/`//=` is the first thing on
+          // a line; in that case INTEGER_DIVISION never gets a chance to
+          // compete, so this lookahead is what stops `//` from being
+          // misclassified as a regexp there too.
+          begin: '/(?!\\/)',
+          end: '/[a-z]*'
         }
       ],
       relevance: 0
@@ -10812,11 +11220,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       end: '\\]',
       contains: [ hljs.inherit(hljs.QUOTE_STRING_MODE, { className: 'string' }) ]
     };
+    // Unlike Ruby, Crystal uses `//` (and `//=`) as the integer division
+    // operator. Without this mode taking precedence, the REGEXP heuristic
+    // below (borrowed from Ruby, where `//` doesn't have a special meaning)
+    // would mistake it for the start of an (empty) regex literal and swallow
+    // the remainder of the line, or even the file.
+    const INTEGER_DIVISION = {
+      begin: /\/\/=?/,
+      relevance: 0
+    };
     const CRYSTAL_DEFAULT_CONTAINS = [
       EXPANSION,
       STRING,
       Q_STRING,
       REGEXP2,
+      INTEGER_DIVISION,
       REGEXP,
       ATTRIBUTE,
       VARIABLE,
@@ -10918,7 +11336,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('crystal', hljsGrammar);
-  })();/*! `csharp` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `csharp` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -11086,19 +11504,24 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       literal: LITERAL_KEYWORDS
     };
     const TITLE_MODE = hljs.inherit(hljs.TITLE_MODE, { begin: '[a-zA-Z](\\.?\\w)*' });
+    // https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/integral-numeric-types
+    // https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/floating-point-numeric-types
+    // `_` separators sit between digits, and may also follow the `0x`/`0b` prefix
+    const DIGITS = '\\d(_*\\d)*';
+    const INTEGER_SUFFIX = '([uU][lL]?|[lL][uU]?)?';
+    const REAL_SUFFIX = '([fFdDmM]|[uU][lL]?|[lL][uU]?)?';
     const NUMBERS = {
       className: 'number',
       variants: [
-        { begin: '\\b(0b[01\']+)' },
-        { begin: '(-?)\\b([\\d\']+(\\.[\\d\']*)?|\\.[\\d\']+)(u|U|l|L|ul|UL|f|F|b|B)' },
-        { begin: '(-?)(\\b0[xX][a-fA-F0-9\']+|(\\b[\\d\']+(\\.[\\d\']*)?|\\.[\\d\']+)([eE][-+]?[\\d\']+)?)' }
+        { begin: '\\b0[bB]_*[01](_*[01])*' + INTEGER_SUFFIX },
+        { begin: '(-?)\\b0[xX]_*[a-fA-F0-9](_*[a-fA-F0-9])*' + INTEGER_SUFFIX },
+        { begin: '(-?)(\\b' + DIGITS + '(\\.(' + DIGITS + ')?)?|\\.' + DIGITS + ')([eE][-+]?' + DIGITS + ')?' + REAL_SUFFIX }
       ],
       relevance: 0
     };
     const RAW_STRING = {
-      className: 'string',
-      begin: /"""("*)(?!")(.|\n)*?"""\1/,
-      relevance: 1
+      scope: 'string',
+      begin: /"""("*)(?!")(?:(?!"""\1(?!"))[^])*?"""\1(?!")/
     };
     const VERBATIM_STRING = {
       className: 'string',
@@ -11269,10 +11692,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         },
         {
           // [Attributes("")]
-          className: 'meta',
-          begin: '^\\s*\\[(?=[\\w])',
+          scope: 'meta',
+          begin: /^[^\S\r\n\u2028\u2029]*\[(?=\w)/,
           excludeBegin: true,
-          end: '\\]',
+          end: /\]/,
           excludeEnd: true,
           contains: [
             {
@@ -11289,8 +11712,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           relevance: 0
         },
         {
-          className: 'function',
-          begin: '(' + TYPE_IDENT_RE + '\\s+)+' + hljs.IDENT_RE + '\\s*(<[^=]+>\\s*)?\\(',
+          scope: 'function',
+          // a method's own type parameters never nest, so `<[^<>=]+>` stops at the
+          // first '>': in `Task<int> Run<T>(` the name is `Run`, not `Task`
+          begin: '\\b(' + TYPE_IDENT_RE + '\\s+){1,10}' + hljs.IDENT_RE + '\\s*(<[^<>=]+>\\s*)?\\(',
           returnBegin: true,
           end: /\s*[{;=]/,
           excludeEnd: true,
@@ -11302,7 +11727,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
               relevance: 0
             },
             {
-              begin: hljs.IDENT_RE + '\\s*(<[^=]+>\\s*)?\\(',
+              begin: hljs.IDENT_RE + '\\s*(<[^<>=]+>\\s*)?\\(',
               returnBegin: true,
               contains: [
                 hljs.TITLE_MODE,
@@ -11339,7 +11764,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('csharp', hljsGrammar);
-  })();/*! `csp` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `csp` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -11361,6 +11786,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "child-src",
       "connect-src",
       "default-src",
+      "fenced-frame-src",
       "font-src",
       "form-action",
       "frame-ancestors",
@@ -11370,10 +11796,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "media-src",
       "object-src",
       "plugin-types",
+      "report-to",
       "report-uri",
+      "require-trusted-types-for",
       "sandbox",
       "script-src",
+      "script-src-attr",
+      "script-src-elem",
       "style-src",
+      "style-src-attr",
+      "style-src-elem",
       "trusted-types",
       "unsafe-hashes",
       "worker-src"
@@ -11406,12 +11838,68 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('csp', hljsGrammar);
-  })();/*! `css` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `css` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
+  /**
+   * A CSS escape sequence: a backslash followed either by up to six hex digits
+   * (with an optional single trailing space) or by any one character that is not
+   * a hex digit. Newlines cannot be escaped.
+   *
+   * The hex branches are kept disjoint so the sequence cannot be split more than
+   * one way, which would let the surrounding quantifier backtrack exponentially.
+   * A run of six digits is only taken when a seventh follows, since a hex escape
+   * stops after six; every shorter run has to reach a non-hex character.
+   *
+   * https://www.w3.org/TR/css-syntax-3/#escaping
+   */
+  const ESCAPE_RE = '\\\\(?:'
+    // The first six hex digits of a longer run; the seventh belongs to the name.
+    + '[\\da-fA-F]{6}(?=[\\da-fA-F])'
+    // A complete run of one to six hex digits, optionally followed by one space.
+    + '|[\\da-fA-F]{1,6}(?![\\da-fA-F]) ?'
+    // A non-hex escape such as \:; CR and LF cannot follow the backslash.
+    + '|[^\\da-fA-F\\r\\n]'
+    + ')';
+
+  /**
+   * Builds a selector name pattern that also accepts CSS escape sequences, so
+   * that names such as `.dark\\:hover\\:bg-sky-500` are matched in one piece
+   * instead of breaking apart at the backslash.
+   *
+   * @param {string} first character class the name may begin with
+   * @param {string} rest character class the remaining characters may use
+   */
+  const SELECTOR_IDENT_RE = (first, rest) =>
+    '(?:' + first + '|' + ESCAPE_RE + ')(?:' + rest + '|' + ESCAPE_RE + ')*';
+
+  // Longest first. A shorter alternative wins if it is listed earlier (`s` before `svmin`).
+  const CSS_LENGTH_UNITS = [
+    'svmin', 'svmax',
+    'lvmin', 'lvmax',
+    'dvmin', 'dvmax',
+    'cqmin', 'cqmax',
+    'vmin', 'vmax',
+    'dpcm', 'dppx',
+    'grad', 'turn',
+    'svw', 'svh', 'svi', 'svb',
+    'lvw', 'lvh', 'lvi', 'lvb',
+    'dvw', 'dvh', 'dvi', 'dvb',
+    'cqw', 'cqh', 'cqi', 'cqb',
+    'rem', 'dpi', 'kHz',
+    'deg', 'rad',
+    'em', 'ex', 'ch',
+    'vw', 'vh', 'vi', 'vb',
+    'cm', 'mm', 'in', 'pt', 'pc', 'px',
+    'Hz', 'ms',
+    '%', 's'
+  ];
+
   const MODES = (hljs) => {
+    const regex = hljs.regex;
+
     return {
       IMPORTANT: {
         scope: 'meta',
@@ -11422,9 +11910,37 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         scope: 'number',
         begin: /#(([0-9a-fA-F]{3,4})|(([0-9a-fA-F]{2}){3,4}))\b/
       },
+      UNICODE_RANGE: {
+        scope: 'number',
+        begin: /\b[Uu]\+[0-9A-Fa-f][0-9A-Fa-f?]{0,5}(-[0-9A-Fa-f][0-9A-Fa-f]{0,5})?/
+      },
       FUNCTION_DISPATCH: {
         className: "built_in",
         begin: /[\w-]+(?=\()/
+      },
+      // url() and Less data-uri() take a quoted string or an unquoted URL token.
+      // The name is scoped here so it is not eaten before FUNCTION_DISPATCH, and
+      // the opening parenthesis is consumed but not scoped. Quoted arguments stay
+      // real strings, including data-uri's two-string form. An unquoted token may
+      // contain commas (data URLs). A comma does not start a token, so it stays
+      // plain between data-uri's quoted arguments. The mode also ends at a newline
+      // so a missing ')' cannot consume the next rule.
+      URL_FUNCTION: {
+        begin: [/\b(?:url|data-uri)\b/, /\(/],
+        beginScope: { 1: 'built_in' },
+        end: /\)|\n/,
+        // A missing ')' must not scan into the next rule for a later parenthesis.
+        endsWithParent: true,
+        contains: [
+          hljs.APOS_STRING_MODE,
+          hljs.QUOTE_STRING_MODE,
+          {
+            scope: 'string',
+            // Do not start on a brace; that belongs to the surrounding rule.
+            begin: /[^)\s,'"{}]/,
+            end: /(?=[)\s'"{}])/
+          }
+        ]
       },
       ATTRIBUTE_SELECTOR_MODE: {
         scope: 'selector-attr',
@@ -11438,20 +11954,35 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       },
       CSS_NUMBER_MODE: {
         scope: 'number',
-        begin: hljs.NUMBER_RE + '(' +
-          '%|em|ex|ch|rem' +
-          '|vw|vh|vmin|vmax' +
-          '|cm|mm|in|pt|pc|px' +
-          '|deg|grad|rad|turn' +
-          '|s|ms' +
-          '|Hz|kHz' +
-          '|dpi|dpcm|dppx' +
-          ')?',
+        begin: regex.concat(
+          hljs.NUMBER_RE,
+          regex.optional(regex.either(...CSS_LENGTH_UNITS))
+        )
+      },
+      // Consume identifiers before CSS_NUMBER_MODE can split a digit after '-'.
+      // preserve-3d / --gray-500 start at a letter; --3d starts at '--', before
+      // the number rule can match the digit. Forward scan only: no lookbehind
+      // (v11) and no callback. relevance 0 so idents do not affect autodetection.
+      CSS_IDENTIFIER: {
+        match: /[a-zA-Z_][a-zA-Z0-9_-]*|--[0-9][a-zA-Z0-9_-]*/,
         relevance: 0
       },
       CSS_VARIABLE: {
-        className: "attr",
-        begin: /--[A-Za-z_][A-Za-z0-9_-]*/
+        // A dashed identifier can start with another hyphen or a digit after '--'.
+        scope: "attr",
+        match: /--[A-Za-z0-9_-]+/
+      },
+      // `from` / `to` keyframe selectors (scoped like CSS does it). Only a whole
+      // word whose next token is `{`, `,`, end of line, or the start of a
+      // comment. Comment rules already in the grammar consume the comment; do
+      // not lex it here. Leave `to right`, `@for $i from 1 through 3`, and
+      // `&-leave-to {}` alone.
+      KEYFRAME_POSITION: {
+        match: [
+          /(?:^|[\s,{}])/,
+          /(?:from|to)(?=\s*(?:\/\*|\/\/|[{,]|$))/
+        ],
+        scope: { 2: "selector-tag" }
       }
     };
   };
@@ -11585,6 +12116,43 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     ...SVG_TAGS,
   ];
 
+  // Root and limit selectors live in the @scope prelude, not in a declaration.
+  const SCOPE_AT_RULE = (hljs, modes, {
+    lineComments = false,
+    selectorInterpolation
+  } = {}) => {
+    const regex = hljs.regex;
+    const comments = lineComments
+      ? [ hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE ]
+      : [ hljs.C_BLOCK_COMMENT_MODE ];
+    const ident = SELECTOR_IDENT_RE('[a-zA-Z_-]', '[a-zA-Z0-9_-]');
+    const id = SELECTOR_IDENT_RE('[a-zA-Z0-9_-]', '[a-zA-Z0-9_-]');
+    const selectorGroup = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [
+        ...comments,
+        modes.ATTRIBUTE_SELECTOR_MODE,
+        ...(selectorInterpolation ? [selectorInterpolation] : []),
+        { match: regex.concat(/\./, ident), scope: 'selector-class' },
+        { match: regex.concat(/#/, id), scope: 'selector-id' },
+        {
+          match: regex.concat(/::?/, '(?:' + PSEUDO_SELECTORS.join('|') + ')', /(?![\w-])/),
+          scope: 'selector-pseudo'
+        },
+        'self'
+      ]
+    };
+    return {
+      // Less may use this name for a variable, a ruleset call, or a map lookup.
+      begin: /@scope(?!\s*(?::|\[|\(\s*\)))(?=[\s({]|\/\*|$)/,
+      beginScope: 'keyword',
+      end: /(?=[{};])/,
+      keywords: { $pattern: /[a-z-]+/, keyword: 'to' },
+      contains: [ ...comments, selectorGroup ]
+    };
+  };
+
   // Sorting, then reversing makes sure longer attributes/elements like
   // `font-weight` are matched fully instead of getting false positives on say `font`
 
@@ -11599,6 +12167,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'device-height',
     'device-width',
     'display-mode',
+    'dynamic-range',
     'forced-colors',
     'grid',
     'height',
@@ -11611,12 +12180,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer',
     'prefers-color-scheme',
     'prefers-contrast',
+    'prefers-reduced-data',
     'prefers-reduced-motion',
     'prefers-reduced-transparency',
     'resolution',
     'scan',
     'scripting',
     'update',
+    'video-dynamic-range',
     'width',
     // TODO: find a better solution?
     'min-width',
@@ -11688,8 +12259,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'where' // where()
   ].sort().reverse();
 
+  const DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS = [
+    'checkmark',
+    'details-content',
+    'file-selector-button',
+    'picker',
+    'picker-icon'
+  ];
+
   // https://developer.mozilla.org/en-US/docs/Web/CSS/Pseudo-elements
   const PSEUDO_ELEMENTS = [
+    ...DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS,
     'after',
     'backdrop',
     'before',
@@ -11698,12 +12278,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'first-letter',
     'first-line',
     'grammar-error',
+    'highlight',
     'marker',
     'part',
     'placeholder',
+    'search-text',
     'selection',
     'slotted',
-    'spelling-error'
+    'spelling-error',
+    'target-text',
+    'view-transition',
+    'view-transition-group',
+    'view-transition-group-children',
+    'view-transition-image-pair',
+    'view-transition-old',
+    'view-transition-new',
   ].sort().reverse();
 
   const ATTRIBUTES = [
@@ -11714,6 +12303,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'alignment-baseline',
     'all',
     'anchor-name',
+    'anchor-scope',
     'animation',
     'animation-composition',
     'animation-delay',
@@ -11855,6 +12445,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'container-type',
     'content',
     'content-visibility',
+    'corner-bottom-left-shape',
+    'corner-bottom-right-shape',
+    'corner-shape',
+    'corner-top-left-shape',
+    'corner-top-right-shape',
     'counter-increment',
     'counter-reset',
     'counter-set',
@@ -12081,6 +12676,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer-events',
     'position',
     'position-anchor',
+    'position-area',
+    'position-try',
+    'position-try-fallbacks',
+    'position-try-order',
     'position-visibility',
     'print-color-adjust',
     'quotes',
@@ -12190,6 +12789,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'transition-timing-function',
     'translate',
     'unicode-bidi',
+    'unicode-range',
     'user-modify',
     'user-select',
     'vector-effect',
@@ -12198,7 +12798,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'view-timeline-axis',
     'view-timeline-inset',
     'view-timeline-name',
+    'view-transition-class',
+    'view-transition-group',
     'view-transition-name',
+    'view-transition-scope',
     'visibility',
     'voice-balance',
     'voice-duration',
@@ -12223,6 +12826,56 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'zoom'
   ].sort().reverse();
 
+  const COUNTER_STYLE_DESCRIPTORS = [
+    'additive-symbols', 'fallback', 'negative', 'pad', 'prefix',
+    'range', 'speak-as', 'suffix', 'symbols', 'system'
+  ];
+
+  const COUNTER_STYLE_AT_RULE = (hljs, modes, { lineComments = false } = {}) => {
+    const regex = hljs.regex;
+    const comments = lineComments
+      ? [ hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE ]
+      : [ hljs.C_BLOCK_COMMENT_MODE ];
+    const trivia = /(?:[\t\n\f\r ]|\/\*(?:[^*]|\*(?!\/))*\*\/)/;
+    const ident = SELECTOR_IDENT_RE('[a-zA-Z_\\u0080-\\uffff-]', '[a-zA-Z0-9_\\u0080-\\uffff-]');
+    const values = [
+      ...comments,
+      hljs.QUOTE_STRING_MODE,
+      hljs.APOS_STRING_MODE,
+      modes.CSS_NUMBER_MODE,
+      modes.FUNCTION_DISPATCH
+    ];
+    const parameters = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [ ...values, 'self' ]
+    };
+    return {
+      begin: regex.concat(
+        /@counter-style/,
+        regex.lookahead(regex.concat(trivia, '+', ident, trivia, '*', /\{/))
+      ),
+      beginScope: 'keyword',
+      end: /\}/,
+      contains: [
+        ...comments,
+        {
+          begin: [
+            /(?:^|[\s;{])/,
+            regex.either(...COUNTER_STYLE_DESCRIPTORS),
+            regex.lookahead(regex.concat(trivia, '*', /:/))
+          ],
+          beginScope: { 2: 'attribute' },
+          end: /(?=[;}])/,
+          contains: [ ...values, parameters ]
+        }
+      ]
+    };
+  };
+
+  // some grammars use them all as a single group
+  const PSEUDO_SELECTORS = PSEUDO_CLASSES.concat(PSEUDO_ELEMENTS).sort().reverse();
+
   /*
   Language: CSS
   Category: common, css, web
@@ -12237,7 +12890,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const VENDOR_PREFIX = { begin: /-(webkit|moz|ms|o)-(?=[a-z])/ };
     const AT_MODIFIERS = "and or not only";
     const AT_PROPERTY_RE = /@-?\w[\w]*(-\w+)*/; // @-webkit-keyframes
-    const IDENT_RE = '[a-zA-Z-][a-zA-Z0-9_-]*';
+    const IDENT_RE = SELECTOR_IDENT_RE('[a-zA-Z-]', '[a-zA-Z0-9_-]');
     const STRINGS = [
       hljs.APOS_STRING_MODE,
       hljs.QUOTE_STRING_MODE
@@ -12254,13 +12907,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         keyframePosition: "selector-tag" },
       contains: [
         modes.BLOCK_COMMENT,
+        COUNTER_STYLE_AT_RULE(hljs, modes),
         VENDOR_PREFIX,
         // to recognize keyframe 40% etc which are outside the scope of our
         // attribute value mode
         modes.CSS_NUMBER_MODE,
         {
           className: 'selector-id',
-          begin: /#[A-Za-z0-9_-]+/,
+          begin: '#' + SELECTOR_IDENT_RE('[A-Za-z0-9_-]', '[A-Za-z0-9_-]'),
           relevance: 0
         },
         {
@@ -12296,34 +12950,19 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             modes.HEXCOLOR,
             modes.IMPORTANT,
             modes.CSS_NUMBER_MODE,
+            modes.UNICODE_RANGE,
             ...STRINGS,
-            // needed to highlight these as strings and to avoid issues with
-            // illegal characters that might be inside urls that would tigger the
-            // languages illegal stack
-            {
-              begin: /(url|data-uri)\(/,
-              end: /\)/,
-              relevance: 0, // from keywords
-              keywords: { built_in: "url data-uri" },
-              contains: [
-                ...STRINGS,
-                {
-                  className: "string",
-                  // any character other than `)` as in `url()` will be the start
-                  // of a string, which ends with `)` (from the parent mode)
-                  begin: /[^)]/,
-                  endsWithParent: true,
-                  excludeEnd: true
-                }
-              ]
-            },
-            modes.FUNCTION_DISPATCH
+            // Swallow URL tokens before illegal `=`, `'`, or `$` can see them.
+            modes.URL_FUNCTION,
+            modes.FUNCTION_DISPATCH,
+            // after functions, so `var`/`calc` stay built_in; see CSS_IDENTIFIER
+            modes.CSS_IDENTIFIER
           ]
         },
+        SCOPE_AT_RULE(hljs, modes),
         {
           begin: regex.lookahead(/@/),
           end: '[{;]',
-          relevance: 0,
           illegal: /:/, // break on Less variables @var: ...
           contains: [
             {
@@ -12331,16 +12970,22 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
               begin: AT_PROPERTY_RE
             },
             {
-              begin: /\s/,
+              // Prelude starts at whitespace, `(`, or a comment — not `:`, so
+              // `@supports:` still hits illegal and stays a Less variable.
+              begin: /(?=[\s(/])/,
               endsWithParent: true,
               excludeEnd: true,
-              relevance: 0,
               keywords: {
                 $pattern: /[a-z-]+/,
                 keyword: AT_MODIFIERS,
                 attribute: MEDIA_FEATURES.join(" ")
               },
               contains: [
+                modes.BLOCK_COMMENT,
+                {
+                  match: /\bselector(?=\()/,
+                  scope: 'built_in'
+                },
                 {
                   begin: /[a-z-]+(?=:)/,
                   className: "attribute"
@@ -12364,7 +13009,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('css', hljsGrammar);
-  })();/*! `d` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `d` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -12645,7 +13290,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('d', hljsGrammar);
-  })();/*! `dart` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `dart` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -12661,6 +13306,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
   /** @type LanguageFn */
   function dart(hljs) {
+
+    const regex = hljs.regex;
+
+    const IDENT_RE = /[A-Za-z_$][A-Za-z0-9_$]*/;
+
     const SUBST = {
       className: 'subst',
       variants: [ { begin: '\\$[A-Za-z0-9_]+' } ]
@@ -12873,6 +13523,23 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       $pattern: /[A-Za-z][A-Za-z0-9_]*\??/
     };
 
+    const CLASS_NAME_RE = regex.concat(
+      /\b_?/,
+      /(?:[A-Z]+[a-z0-9]+)+/,
+      regex.optional(/[A-Z]+/),
+      /(?![A-Za-z0-9_])/
+    );
+
+    const CLASS_REFERENCE = {
+      match: CLASS_NAME_RE,
+      scope: "title.class"
+    };
+
+    const FUNCTION_REFERENCE = {
+      match: /\b(?!(?:assert|catch|for|if|switch|while)\b)[a-z_][A-Za-z0-9_]*(?=\()/,
+      scope: "title.function"
+    };
+
     return {
       name: 'Dart',
       keywords: KEYWORDS,
@@ -12909,12 +13576,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             hljs.UNDERSCORE_TITLE_MODE
           ]
         },
+        CLASS_REFERENCE,
+        FUNCTION_REFERENCE,
         NUMBER,
         {
-          className: 'meta',
-          begin: '@[A-Za-z]+'
-        },
-        { begin: '=>' // No markup, just a relevance booster
+          scope: 'meta',
+          match: regex.concat(
+            /@/,
+            IDENT_RE,
+            regex.concat('(?:\\.', IDENT_RE, '){0,2}')
+          )
         }
       ]
     };
@@ -12925,7 +13596,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('dart', hljsGrammar);
-  })();/*! `delphi` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `delphi` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13180,7 +13851,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('delphi', hljsGrammar);
-  })();/*! `diff` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `diff` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13204,7 +13875,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           className: 'meta',
           relevance: 10,
           match: regex.either(
-            /^@@ +-\d+,\d+ +\+\d+,\d+ +@@/,
+            /^@@ +-\d+,\d+ +\+\d+,\d+ +@@/, // @@ -1,2 +1,2 @@
+            /^@@ +-\d+ +\+\d+,\d+ +@@/,     // @@ -1 +1,2 @@
+            /^@@ +-\d+,\d+ +\+\d+ +@@/,     // @@ -1,2 +1 @@
+            /^@@ +-\d+ +\+\d+ +@@/,         // @@ -1 +1 @@
             /^\*\*\* +\d+,\d+ +\*\*\*\*$/,
             /^--- +\d+,\d+ +----$/
           )
@@ -13251,7 +13925,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('diff', hljsGrammar);
-  })();/*! `django` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `django` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13335,7 +14009,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('django', hljsGrammar);
-  })();/*! `dns` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `dns` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13350,7 +14024,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   /** @type LanguageFn */
   function dns(hljs) {
     const KEYWORDS = [
-      "IN",
       "A",
       "AAAA",
       "AFSDB",
@@ -13389,28 +14062,84 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "TSIG",
       "TXT"
     ];
+
+    // RFC 1035: \DDD, or \X where X is not a digit (disjoint → safe under +)
+    const ESCAPE_RE = /\\(?:\d{3}|[^\d\n])/;
+    const ESCAPE = {
+      scope: 'char.escape',
+      match: ESCAPE_RE
+    };
+
+    const PUNCTUATION = {
+      scope: 'punctuation',
+      match: /[()]/
+    };
+
+    const STRING = {
+      scope: 'string',
+      begin: /"/,
+      end: /"/,
+      illegal: /\n/,
+      contains: [ ESCAPE ]
+    };
+
+    const CAA_PROPERTY_TAG = /\b(?:issuewild|issue|iodef|contactemail|contactphone|issuevmc|issuemail)\b/;
+
     return {
       name: 'DNS Zone',
       aliases: [
         'bind',
         'zone'
       ],
+      case_insensitive: true,
       keywords: KEYWORDS,
       contains: [
         hljs.COMMENT(';', '$', { relevance: 0 }),
         {
+          match: [
+            /\bCAA\b/,
+            /[ \t]+/,
+            /\d+/,
+            /[ \t]+/,
+            CAA_PROPERTY_TAG
+          ],
+          scope: {
+            1: 'keyword',
+            3: 'number',
+            5: 'attr'
+          }
+        },
+        STRING,
+        {
+          match: [
+            /\bTXT\b/,
+            /\s+/,
+            // one unquoted token (stopgap; multi-string / full RDATA mode later)
+            /(?!")(?:\\(?:\d{3}|[^\d\n])|[^\s;"()\\])+/
+          ],
+          scope: {
+            1: "keyword",
+            3: "string"
+          }
+        },
+        {
           className: 'meta',
           begin: /^\$(TTL|GENERATE|INCLUDE|ORIGIN)\b/
         },
-        // IPv6
+        PUNCTUATION,
+        {
+          scope: 'type',
+          match: /\b(?:IN|CH|HS)\b/
+        },
+        // IPv6 (lookahead: no word-boundary after trailing :)
         {
           className: 'number',
-          begin: '((([0-9A-Fa-f]{1,4}:){7}([0-9A-Fa-f]{1,4}|:))|(([0-9A-Fa-f]{1,4}:){6}(:[0-9A-Fa-f]{1,4}|((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){5}(((:[0-9A-Fa-f]{1,4}){1,2})|:((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){4}(((:[0-9A-Fa-f]{1,4}){1,3})|((:[0-9A-Fa-f]{1,4})?:((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){3}(((:[0-9A-Fa-f]{1,4}){1,4})|((:[0-9A-Fa-f]{1,4}){0,2}:((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){2}(((:[0-9A-Fa-f]{1,4}){1,5})|((:[0-9A-Fa-f]{1,4}){0,3}:((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){1}(((:[0-9A-Fa-f]{1,4}){1,6})|((:[0-9A-Fa-f]{1,4}){0,4}:((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}))|:))|(:(((:[0-9A-Fa-f]{1,4}){1,7})|((:[0-9A-Fa-f]{1,4}){0,5}:((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}))|:)))\\b'
+          begin: /(?:(?:[0-9A-Fa-f]{1,4}:){7}(?:[0-9A-Fa-f]{1,4}|:)|(?:[0-9A-Fa-f]{1,4}:){6}(?::[0-9A-Fa-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:)|(?:[0-9A-Fa-f]{1,4}:){5}(?:(?::[0-9A-Fa-f]{1,4}){1,2}|:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:)|(?:[0-9A-Fa-f]{1,4}:){4}(?:(?::[0-9A-Fa-f]{1,4}){1,3}|(?::[0-9A-Fa-f]{1,4})?:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:)|(?:[0-9A-Fa-f]{1,4}:){3}(?:(?::[0-9A-Fa-f]{1,4}){1,4}|(?::[0-9A-Fa-f]{1,4}){0,2}:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:)|(?:[0-9A-Fa-f]{1,4}:){2}(?:(?::[0-9A-Fa-f]{1,4}){1,5}|(?::[0-9A-Fa-f]{1,4}){0,3}:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:)|(?:[0-9A-Fa-f]{1,4}:)(?:(?::[0-9A-Fa-f]{1,4}){1,6}|(?::[0-9A-Fa-f]{1,4}){0,4}:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:)|(?::(?:(?::[0-9A-Fa-f]{1,4}){1,7}|(?::[0-9A-Fa-f]{1,4}){0,5}:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:)))(?![0-9A-Fa-f:])/
         },
         // IPv4
         {
           className: 'number',
-          begin: '((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\\b'
+          begin: /(?:(?:25[0-5]|(?:2[0-4]|1?\d)?\d)\.){3}(?:25[0-5]|(?:2[0-4]|1?\d)?\d)\b/
         },
         hljs.inherit(hljs.NUMBER_MODE, { begin: /\b\d+[dhwm]?/ })
       ]
@@ -13422,7 +14151,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('dns', hljsGrammar);
-  })();/*! `dockerfile` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `dockerfile` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13475,7 +14204,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('dockerfile', hljsGrammar);
-  })();/*! `dos` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `dos` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13494,10 +14223,24 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       /^\s*@?rem\b/, /$/,
       { relevance: 10 }
     );
+    const DOUBLE_COLON_COMMENT = hljs.COMMENT(
+      /^\s*::/, /$/
+    );
     const LABEL = {
       className: 'symbol',
-      begin: '^\\s*[A-Za-z._?][A-Za-z0-9_$#@~.?]*(:|\\s+label)',
+      begin: /^\s*:[A-Za-z._?][A-Za-z0-9_$#@~.?]*/,
       relevance: 0
+    };
+    const GOTO = {
+      match: [
+        /\bgoto\b/,
+        /\s*/,
+        /:?[A-Za-z._?][A-Za-z0-9_$#@~.?]*/
+      ],
+      scope: {
+        1: 'keyword',
+        3: 'symbol'
+      }
     };
     const KEYWORDS = [
       "if",
@@ -13614,6 +14357,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       name: 'Batch file (DOS)',
       aliases: [
         'bat',
+        'batch',
         'cmd'
       ],
       case_insensitive: true,
@@ -13627,15 +14371,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           className: 'variable',
           begin: /%%[^ ]|%[^ ]+?%|![^ ]+?!/
         },
-        {
-          className: 'function',
-          begin: LABEL.begin,
-          end: 'goto:eof',
-          contains: [
-            hljs.inherit(hljs.TITLE_MODE, { begin: '([_a-zA-Z]\\w*\\.)*([_a-zA-Z]\\w*:)?[_a-zA-Z]\\w*' }),
-            COMMENT
-          ]
-        },
+        DOUBLE_COLON_COMMENT,
+        GOTO,
+        LABEL,
         {
           className: 'number',
           begin: '\\b\\d+',
@@ -13651,7 +14389,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('dos', hljsGrammar);
-  })();/*! `dsconfig` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `dsconfig` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13726,7 +14464,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('dsconfig', hljsGrammar);
-  })();/*! `dts` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `dts` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13892,7 +14630,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('dts', hljsGrammar);
-  })();/*! `dust` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `dust` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -13948,7 +14686,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('dust', hljsGrammar);
-  })();/*! `ebnf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ebnf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -14011,7 +14749,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ebnf', hljsGrammar);
-  })();/*! `elixir` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `elixir` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -14038,6 +14776,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "cond",
       "defstruct",
       "defguard",
+      "defguardp",
       "do",
       "else",
       "end",
@@ -14246,7 +14985,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       beginKeywords: 'defimpl defmodule defprotocol defrecord',
       end: /\bdo\b|$|;/
     });
+    const CHAR_LITERAL = {
+      scope: 'string',
+      match: /\?'/,
+      relevance: 0
+    };
     const ELIXIR_DEFAULT_CONTAINS = [
+      CHAR_LITERAL,
       STRING,
       REGEX_SIGIL,
       UPCASE_SIGIL,
@@ -14299,7 +15044,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('elixir', hljsGrammar);
-  })();/*! `elm` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `elm` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -14451,7 +15196,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('elm', hljsGrammar);
-  })();/*! `erb` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `erb` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -14489,7 +15234,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('erb', hljsGrammar);
-  })();/*! `erlang` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `erlang` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -14733,7 +15478,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('erlang', hljsGrammar);
-  })();/*! `erlang-repl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `erlang-repl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -14796,7 +15541,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('erlang-repl', hljsGrammar);
-  })();/*! `excel` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `excel` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -15385,7 +16130,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('excel', hljsGrammar);
-  })();/*! `fix` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `fix` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -15433,7 +16178,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('fix', hljsGrammar);
-  })();/*! `flix` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `flix` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -15521,7 +16266,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('flix', hljsGrammar);
-  })();/*! `fortran` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `fortran` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -16104,7 +16849,129 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('fortran', hljsGrammar);
-  })();/*! `fsharp` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `freedesktop` grammar compiled for Highlight.js 11.13.0 */
+  (function(){
+    var hljsGrammar = (function () {
+  'use strict';
+
+  /*
+  Language: FreeDesktop Configs
+  Description: FreeDesktop Config Specification file format
+  Category: config
+  Website: https://www.freedesktop.org/
+  */
+  function freedesktop(hljs) {
+    const regex = hljs.regex;
+
+    const FIELD_CODES = {
+      scope: 'variable',
+      match: /%[a-zA-Z]/
+    };
+
+    const STRING = {
+      scope: 'string',
+      begin: /"/,
+      end: /"/,
+      contains: [ hljs.BACKSLASH_ESCAPE ]
+    };
+
+    const COMMENT = {
+      scope: 'comment',
+      begin: /#/,
+      end: /$/
+    };
+
+    const SECTIONS = [
+      'Desktop Entry',
+      'Unit',
+      'Service',
+      'Install',
+      'Socket',
+      'Mount',
+      'Automount',
+      'Swap',
+      'Path',
+      'Timer',
+      'Slice',
+      'Scope',
+      'Manager',
+      'connection',
+      'ipv4',
+      'wifi-security',
+      'wifi',
+      'ipv6',
+      '802-11-wireless-security',
+      '802-11-wireless',
+      '802-3-ethernet',
+      'vpn',
+      'Journal',
+      'Bridge',
+      'Desktop Action\\s+[A-Za-z0-9_-]+'
+    ];
+
+    SECTIONS.sort().reverse();
+
+    const SECTION = {
+      scope: 'section',
+      begin: new RegExp('^\\[(' + SECTIONS.join('|') + ')\\]$')
+    };
+
+    const OPERATOR = {
+      scope: 'operator',
+      match: /=/
+    };
+
+    const LITERALS = [
+      'Application',
+      'Link',
+      'Directory',
+      'forking',
+      'oneshot',
+      'OneShot',
+      'true',
+      'false',
+      'True',
+      'False'
+    ];
+
+    const LITERAL = {
+      scope: 'literal',
+      match: new RegExp('\\b(' + LITERALS.join('|') + ')\\b')
+    };
+
+    const KEY_VALUE = {
+      begin: regex.concat(
+        /^[A-Za-z0-9_-]+(\[[A-Za-z0-9_@.]+\])?/,
+        regex.lookahead(/\s*=/)
+      ),
+      beginScope: 'attr',
+      end: /$/,
+      contains: [
+        OPERATOR,
+        STRING,
+        LITERAL,
+        FIELD_CODES
+      ]
+    };
+
+    return {
+      name: 'FreeDesktop config',
+      aliases: ['desktop', 'systemd'],
+      case_insensitive: false,
+      contains: [
+        COMMENT,
+        SECTION,
+        KEY_VALUE
+      ]
+    };
+  }
+
+  return freedesktop;
+
+})();
+
+    hljs.registerLanguage('freedesktop', hljsGrammar);
+  })();/*! `fsharp` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -16177,6 +17044,18 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       + args.map((x) => source(x)).join("|") + ")";
     return joined;
   }
+
+  // BACKREF_RE matches an open parenthesis or backreference. To avoid an
+  // incorrect parse, it also matches the constructs where the meaning of
+  // parentheses, escapes, or capture counting changes.
+  new RegExp(either(
+    /\[(?:[^\\\]]|\\.)*\]/, // a character class, inside which ( and \ lose their meaning
+    /\(\?<(?![=!])[^>]+>/, // a named capture group `(?<name>` (not a lookbehind `(?<=` / `(?<!`)
+    /\(\?'[^']+'/, // a named capture group `(?'name'`
+    /\(\??/, // an opening parenthesis, capturing or non-capturing / lookahead
+    /\\([1-9][0-9]*)/, // a backreference like `\1`
+    /\\./ // any other escape sequence
+  ));
 
   /*
   Language: F#
@@ -16508,7 +17387,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     // type MyType<'a> = ...
     const TYPE_DECLARATION = {
       begin: [
-        /(^|\s+)/, // prevents matching the following: `match s.stype with`
+        /(^|\s)/, // prevents matching the following: `match s.stype with`
         /type/,
         /\s+/,
         IDENTIFIER_RE
@@ -16740,7 +17619,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('fsharp', hljsGrammar);
-  })();/*! `gams` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `gams` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -16930,7 +17809,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('gams', hljsGrammar);
-  })();/*! `gauss` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `gauss` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -17245,7 +18124,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('gauss', hljsGrammar);
-  })();/*! `gcode` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `gcode` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -17443,7 +18322,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('gcode', hljsGrammar);
-  })();/*! `gherkin` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `gherkin` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -17455,43 +18334,114 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
    Website: https://cucumber.io/docs/gherkin/
    */
 
+  const VARIABLE = {
+    scope: 'variable',
+    begin: /<[^>\s]+>/
+  };
+
+  // Leading indent is part of multi-match (unscoped); Gherkin keywords are line-head only.
+  // https://cucumber.io/docs/gherkin/reference/
+  const LINE_START = /^[ \t]*/;
+
   function gherkin(hljs) {
+    const STEP_KEYWORDS = {
+      begin: [
+        LINE_START,
+        /\b(?:Given|When|Then|And|But)\b/
+      ],
+      beginScope: {
+        2: 'keyword'
+      },
+      end: /$/,
+      contains: [
+        VARIABLE,
+        hljs.QUOTE_STRING_MODE
+      ]
+    };
+
+    const STAR_STEP = {
+      begin: [
+        LINE_START,
+        /\*(?=[ \t])/
+      ],
+      beginScope: {
+        2: 'keyword'
+      },
+      end: /$/,
+      contains: [
+        VARIABLE,
+        hljs.QUOTE_STRING_MODE
+      ]
+    };
+
     return {
       name: 'Gherkin',
       aliases: [ 'feature' ],
-      keywords: 'Feature Background Ability Business\ Need Scenario Scenarios Scenario\ Outline Scenario\ Template Examples Given And Then But When',
+      // No global keywords — they are line-head structural tokens only
       contains: [
         {
-          className: 'symbol',
-          begin: '\\*',
-          relevance: 0
+          scope: 'comment',
+          begin: /^[ \t]*#/,
+          end: /$/
         },
         {
-          className: 'meta',
-          begin: '@[^@\\s]+'
+          // One or more tags on a line (after optional indent)
+          begin: [
+            LINE_START,
+            /@[^@\s]+(?:[ \t]+@[^@\s]+)*/
+          ],
+          beginScope: {
+            2: 'meta'
+          }
         },
         {
-          begin: '\\|',
-          end: '\\|\\w*$',
-          contains: [
+          scope: 'string',
+          variants: [
             {
-              className: 'string',
-              begin: '[^|]+'
+              // Optional content type after opener, e.g. """markdown
+              // Closer must be alone on the line (indent + delimiter only).
+              begin: /^[ \t]*"""\w*/,
+              end: /^[ \t]*"""[ \t]*$/
+            },
+            {
+              begin: /^[ \t]*```\w*/,
+              end: /^[ \t]*```[ \t]*$/
             }
           ]
         },
         {
-          className: 'variable',
-          begin: '<',
-          end: '>'
+          // "Business Need" and "Ability" are English dialect aliases, not primary keywords:
+          // https://cucumber.io/docs/gherkin/languages/#gherkin-dialect-en-content
+          begin: [
+            LINE_START,
+            /(Feature|Business Need|Ability|Rule|Examples?|Scenario(?:s| Outline| Template)?|Background)/,
+            /:/
+          ],
+          beginScope: {
+            2: 'keyword',
+            3: 'punctuation'
+          },
+          end: /$/,
+          contains: [
+            VARIABLE,
+            hljs.QUOTE_STRING_MODE
+          ]
         },
-        hljs.HASH_COMMENT_MODE,
+        STEP_KEYWORDS,
+        STAR_STEP,
         {
-          className: 'string',
-          begin: '"""',
-          end: '"""'
-        },
-        hljs.QUOTE_STRING_MODE
+          // Data tables: line-head `| … |` rows (Gherkin secondary keyword)
+          begin: /^[ \t]*\|/,
+          end: /$/,
+          contains: [
+            VARIABLE,
+            {
+              // Text runs between pipes; `<vars>` matched first above
+              scope: 'string',
+              match: /[^|<\n]+/
+            }
+          ]
+        }
       ]
     };
   }
@@ -17501,7 +18451,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('gherkin', hljsGrammar);
-  })();/*! `glsl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `glsl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -17638,26 +18588,25 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('glsl', hljsGrammar);
-  })();/*! `gml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `gml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
   /*
   Language: GML
-  Description: Game Maker Language for GameMaker (rev. 2023.1)
-  Website: https://manual.yoyogames.com/
+  Description: Game Maker Language for GameMaker (rev. 2024.11)
+  Website: https://manual.gamemaker.io/
   Category: scripting
   */
 
   function gml(hljs) {
+
     const KEYWORDS = [
-      "#endregion",
-      "#macro",
-      "#region",
       "and",
       "begin",
       "break",
+      "catch",
       "case",
       "constructor",
       "continue",
@@ -17667,10 +18616,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "do",
       "else",
       "end",
-      "enum",
       "exit",
+      "finally",
       "for",
-      "function",
       "globalvar",
       "if",
       "mod",
@@ -17682,17 +18630,55 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "static",
       "switch",
       "then",
+      "throw",
+      "try",
       "until",
       "var",
       "while",
       "with",
-      "xor"
+      "xor",
     ];
-
-    const BUILT_INS = [
+    
+    const BUILT_IN_FUNCTIONS = [
       "abs",
+      "achievement_available",
+      "achievement_event",
+      "achievement_get_challenges",
+      "achievement_get_info",
+      "achievement_get_pic",
+      "achievement_increment",
+      "achievement_load_friends",
+      "achievement_load_leaderboard",
+      "achievement_load_progress",
+      "achievement_login",
+      "achievement_login_status",
+      "achievement_logout",
+      "achievement_post",
+      "achievement_post_score",
+      "achievement_reset",
+      "achievement_send_challenge",
+      "achievement_show",
+      "achievement_show_achievements",
+      "achievement_show_challenge_notifications",
+      "achievement_show_leaderboards",
+      "ads_disable",
+      "ads_enable",
+      "ads_engagement_active",
+      "ads_engagement_available",
+      "ads_engagement_launch",
+      "ads_event",
+      "ads_event_preload",
+      "ads_get_display_height",
+      "ads_get_display_width",
+      "ads_interstitial_available",
+      "ads_interstitial_display",
+      "ads_move",
+      "ads_set_reward_callback",
+      "ads_setup",
       "alarm_get",
       "alarm_set",
+      "analytics_event",
+      "analytics_event_ext",
       "angle_difference",
       "animcurve_channel_evaluate",
       "animcurve_channel_new",
@@ -17743,6 +18729,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "array_reverse",
       "array_reverse_ext",
       "array_set",
+      "array_shift",
       "array_shuffle",
       "array_shuffle_ext",
       "array_sort",
@@ -17821,21 +18808,27 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "audio_listener_set_velocity",
       "audio_listener_velocity",
       "audio_master_gain",
+      "audio_music_gain",
+      "audio_music_is_playing",
       "audio_pause_all",
+      "audio_pause_music",
       "audio_pause_sound",
       "audio_pause_sync_group",
       "audio_play_in_sync_group",
+      "audio_play_music",
       "audio_play_sound",
       "audio_play_sound_at",
       "audio_play_sound_ext",
       "audio_play_sound_on",
       "audio_queue_sound",
       "audio_resume_all",
+      "audio_resume_music",
       "audio_resume_sound",
       "audio_resume_sync_group",
       "audio_set_listener_mask",
       "audio_set_master_gain",
       "audio_sound_gain",
+      "audio_sound_get_asset",
       "audio_sound_get_audio_group",
       "audio_sound_get_gain",
       "audio_sound_get_listener_mask",
@@ -17855,6 +18848,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "audio_start_recording",
       "audio_start_sync_group",
       "audio_stop_all",
+      "audio_stop_music",
       "audio_stop_recording",
       "audio_stop_sound",
       "audio_stop_sync_group",
@@ -17862,8 +18856,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "audio_sync_group_get_track_pos",
       "audio_sync_group_is_paused",
       "audio_sync_group_is_playing",
+      "audio_system",
       "audio_system_is_available",
       "audio_system_is_initialised",
+      "audio_throw_on_error",
       "base64_decode",
       "base64_encode",
       "bool",
@@ -17890,7 +18886,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "buffer_get_alignment",
       "buffer_get_size",
       "buffer_get_surface",
+      "buffer_get_surface_depth",
       "buffer_get_type",
+      "buffer_get_used_size",
       "buffer_load",
       "buffer_load_async",
       "buffer_load_ext",
@@ -17905,6 +18903,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "buffer_save_ext",
       "buffer_seek",
       "buffer_set_surface",
+      "buffer_set_surface_depth",
       "buffer_set_used_size",
       "buffer_sha1",
       "buffer_sizeof",
@@ -17960,9 +18959,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "clipboard_get_text",
       "clipboard_has_text",
       "clipboard_set_text",
-      "cloud_file_save",
-      "cloud_string_save",
-      "cloud_synchronise",
       "code_is_compiled",
       "collision_circle",
       "collision_circle_list",
@@ -18048,8 +19044,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "dbg_slider",
       "dbg_slider_int",
       "dbg_sprite",
+      "dbg_sprite_button",
       "dbg_text",
       "dbg_text_input",
+      "dbg_text_separator",
       "dbg_view",
       "dbg_view_delete",
       "dbg_view_exists",
@@ -18057,6 +19055,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "dcos",
       "debug_event",
       "debug_get_callstack",
+      "debug_input_playback",
+      "debug_input_record",
+      "debug_input_save",
       "degtorad",
       "device_get_tilt_x",
       "device_get_tilt_y",
@@ -18110,11 +19111,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "draw_circle_colour",
       "draw_clear",
       "draw_clear_alpha",
+      "draw_clear_depth",
+      "draw_clear_ext",
+      "draw_clear_stencil",
       "draw_ellipse",
       "draw_ellipse_color",
       "draw_ellipse_colour",
       "draw_enable_drawevent",
       "draw_enable_skeleton_blendmodes",
+      "draw_enable_svg_aa",
       "draw_enable_swf_aa",
       "draw_flush",
       "draw_get_alpha",
@@ -18124,6 +19129,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "draw_get_font",
       "draw_get_halign",
       "draw_get_lighting",
+      "draw_get_svg_aa_level",
       "draw_get_swf_aa_level",
       "draw_get_valign",
       "draw_getpixel",
@@ -18166,6 +19172,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "draw_set_font",
       "draw_set_halign",
       "draw_set_lighting",
+      "draw_set_svg_aa_level",
       "draw_set_swf_aa_level",
       "draw_set_valign",
       "draw_skeleton",
@@ -18405,6 +19412,71 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "filename_ext",
       "filename_name",
       "filename_path",
+      "flexpanel_calculate_layout",
+      "flexpanel_create_node",
+      "flexpanel_delete_node",
+      "flexpanel_node_get_child",
+      "flexpanel_node_get_child_hash",
+      "flexpanel_node_get_data",
+      "flexpanel_node_get_name",
+      "flexpanel_node_get_num_children",
+      "flexpanel_node_get_parent",
+      "flexpanel_node_get_struct",
+      "flexpanel_node_insert_child",
+      "flexpanel_node_layout_get_position",
+      "flexpanel_node_remove_all_children",
+      "flexpanel_node_remove_child",
+      "flexpanel_node_set_name",
+      "flexpanel_node_style_get_align_content",
+      "flexpanel_node_style_get_align_items",
+      "flexpanel_node_style_get_align_self",
+      "flexpanel_node_style_get_aspect_ratio",
+      "flexpanel_node_style_get_border",
+      "flexpanel_node_style_get_direction",
+      "flexpanel_node_style_get_display",
+      "flexpanel_node_style_get_flex",
+      "flexpanel_node_style_get_flex_basis",
+      "flexpanel_node_style_get_flex_direction",
+      "flexpanel_node_style_get_flex_grow",
+      "flexpanel_node_style_get_flex_shrink",
+      "flexpanel_node_style_get_flex_wrap",
+      "flexpanel_node_style_get_gap",
+      "flexpanel_node_style_get_height",
+      "flexpanel_node_style_get_justify_content",
+      "flexpanel_node_style_get_margin",
+      "flexpanel_node_style_get_max_height",
+      "flexpanel_node_style_get_max_width",
+      "flexpanel_node_style_get_min_height",
+      "flexpanel_node_style_get_min_width",
+      "flexpanel_node_style_get_padding",
+      "flexpanel_node_style_get_position",
+      "flexpanel_node_style_get_position_type",
+      "flexpanel_node_style_get_width",
+      "flexpanel_node_style_set_align_content",
+      "flexpanel_node_style_set_align_items",
+      "flexpanel_node_style_set_align_self",
+      "flexpanel_node_style_set_aspect_ratio",
+      "flexpanel_node_style_set_border",
+      "flexpanel_node_style_set_direction",
+      "flexpanel_node_style_set_display",
+      "flexpanel_node_style_set_flex",
+      "flexpanel_node_style_set_flex_basis",
+      "flexpanel_node_style_set_flex_direction",
+      "flexpanel_node_style_set_flex_grow",
+      "flexpanel_node_style_set_flex_shrink",
+      "flexpanel_node_style_set_flex_wrap",
+      "flexpanel_node_style_set_gap",
+      "flexpanel_node_style_set_height",
+      "flexpanel_node_style_set_justify_content",
+      "flexpanel_node_style_set_margin",
+      "flexpanel_node_style_set_max_height",
+      "flexpanel_node_style_set_max_width",
+      "flexpanel_node_style_set_min_height",
+      "flexpanel_node_style_set_min_width",
+      "flexpanel_node_style_set_padding",
+      "flexpanel_node_style_set_position",
+      "flexpanel_node_style_set_position_type",
+      "flexpanel_node_style_set_width",
       "floor",
       "font_add",
       "font_add_enable_aa",
@@ -18458,6 +19530,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "gamepad_button_check_released",
       "gamepad_button_count",
       "gamepad_button_value",
+      "gamepad_enumerate",
       "gamepad_get_axis_deadzone",
       "gamepad_get_button_threshold",
       "gamepad_get_description",
@@ -18524,6 +19597,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "gpu_get_alphatestenable",
       "gpu_get_alphatestref",
       "gpu_get_blendenable",
+      "gpu_get_blendequation",
+      "gpu_get_blendequation_sepalpha",
       "gpu_get_blendmode",
       "gpu_get_blendmode_dest",
       "gpu_get_blendmode_destalpha",
@@ -18536,7 +19611,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "gpu_get_cullmode",
       "gpu_get_depth",
       "gpu_get_fog",
+      "gpu_get_scissor",
+      "gpu_get_sprite_cull",
       "gpu_get_state",
+      "gpu_get_stencil_depth_fail",
+      "gpu_get_stencil_enable",
+      "gpu_get_stencil_fail",
+      "gpu_get_stencil_func",
+      "gpu_get_stencil_pass",
+      "gpu_get_stencil_read_mask",
+      "gpu_get_stencil_ref",
+      "gpu_get_stencil_write_mask",
       "gpu_get_tex_filter",
       "gpu_get_tex_filter_ext",
       "gpu_get_tex_max_aniso",
@@ -18565,6 +19650,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "gpu_set_alphatestenable",
       "gpu_set_alphatestref",
       "gpu_set_blendenable",
+      "gpu_set_blendequation",
+      "gpu_set_blendequation_sepalpha",
       "gpu_set_blendmode",
       "gpu_set_blendmode_ext",
       "gpu_set_blendmode_ext_sepalpha",
@@ -18573,7 +19660,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "gpu_set_cullmode",
       "gpu_set_depth",
       "gpu_set_fog",
+      "gpu_set_scissor",
+      "gpu_set_sprite_cull",
       "gpu_set_state",
+      "gpu_set_stencil_depth_fail",
+      "gpu_set_stencil_enable",
+      "gpu_set_stencil_fail",
+      "gpu_set_stencil_func",
+      "gpu_set_stencil_pass",
+      "gpu_set_stencil_read_mask",
+      "gpu_set_stencil_ref",
+      "gpu_set_stencil_write_mask",
       "gpu_set_tex_filter",
       "gpu_set_tex_filter_ext",
       "gpu_set_tex_max_aniso",
@@ -18603,10 +19700,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "highscore_name",
       "highscore_value",
       "http_get",
+      "http_get_connect_timeout",
       "http_get_file",
       "http_get_request_crossorigin",
       "http_post_string",
       "http_request",
+      "http_set_connect_timeout",
       "http_set_request_crossorigin",
       "iap_acquire",
       "iap_activate",
@@ -18737,6 +19836,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "layer_get_depth",
       "layer_get_element_layer",
       "layer_get_element_type",
+      "layer_get_flexpanel_node",
       "layer_get_forced_depth",
       "layer_get_fx",
       "layer_get_hspeed",
@@ -18747,6 +19847,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "layer_get_script_end",
       "layer_get_shader",
       "layer_get_target_room",
+      "layer_get_type",
       "layer_get_visible",
       "layer_get_vspeed",
       "layer_get_x",
@@ -18812,6 +19913,46 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "layer_sprite_xscale",
       "layer_sprite_y",
       "layer_sprite_yscale",
+      "layer_text_alpha",
+      "layer_text_angle",
+      "layer_text_blend",
+      "layer_text_charspacing",
+      "layer_text_create",
+      "layer_text_destroy",
+      "layer_text_exists",
+      "layer_text_font",
+      "layer_text_frameh",
+      "layer_text_framew",
+      "layer_text_get_alpha",
+      "layer_text_get_angle",
+      "layer_text_get_blend",
+      "layer_text_get_charspacing",
+      "layer_text_get_font",
+      "layer_text_get_frameh",
+      "layer_text_get_framew",
+      "layer_text_get_halign",
+      "layer_text_get_id",
+      "layer_text_get_linespacing",
+      "layer_text_get_text",
+      "layer_text_get_valign",
+      "layer_text_get_wrap",
+      "layer_text_get_x",
+      "layer_text_get_xorigin",
+      "layer_text_get_xscale",
+      "layer_text_get_y",
+      "layer_text_get_yorigin",
+      "layer_text_get_yscale",
+      "layer_text_halign",
+      "layer_text_linespacing",
+      "layer_text_text",
+      "layer_text_valign",
+      "layer_text_wrap",
+      "layer_text_x",
+      "layer_text_xorigin",
+      "layer_text_xscale",
+      "layer_text_y",
+      "layer_text_yorigin",
+      "layer_text_yscale",
       "layer_tile_alpha",
       "layer_tile_blend",
       "layer_tile_change",
@@ -18849,6 +19990,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "log10",
       "log2",
       "logn",
+      "mac_refresh_receipt_validation",
       "make_color_hsv",
       "make_color_rgb",
       "make_colour_hsv",
@@ -18862,6 +20004,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "matrix_build_projection_perspective",
       "matrix_build_projection_perspective_fov",
       "matrix_get",
+      "matrix_inverse",
       "matrix_multiply",
       "matrix_set",
       "matrix_stack_clear",
@@ -19013,18 +20156,18 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "part_type_alpha3",
       "part_type_blend",
       "part_type_clear",
-      "part_type_color1",
-      "part_type_color2",
-      "part_type_color3",
       "part_type_color_hsv",
       "part_type_color_mix",
       "part_type_color_rgb",
-      "part_type_colour1",
-      "part_type_colour2",
-      "part_type_colour3",
+      "part_type_color1",
+      "part_type_color2",
+      "part_type_color3",
       "part_type_colour_hsv",
       "part_type_colour_mix",
       "part_type_colour_rgb",
+      "part_type_colour1",
+      "part_type_colour2",
+      "part_type_colour3",
       "part_type_create",
       "part_type_death",
       "part_type_destroy",
@@ -19084,6 +20227,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "physics_apply_local_force",
       "physics_apply_local_impulse",
       "physics_apply_torque",
+      "physics_debug",
       "physics_draw_debug",
       "physics_fixture_add_point",
       "physics_fixture_bind",
@@ -19166,6 +20310,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "physics_particle_set_max_count",
       "physics_particle_set_radius",
       "physics_pause_enable",
+      "physics_raycast",
       "physics_remove_fixture",
       "physics_set_density",
       "physics_set_friction",
@@ -19192,6 +20337,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "position_meeting",
       "power",
       "ptr",
+      "push_cancel_local_notification",
+      "push_get_application_badge_number",
+      "push_get_first_local_notification",
+      "push_get_next_local_notification",
+      "push_local_notification",
+      "push_set_application_badge_number",
       "radtodeg",
       "random",
       "random_get_seed",
@@ -19220,7 +20371,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "rollback_set_player_prefs",
       "rollback_start_game",
       "rollback_sync_on_frame",
-      "rollback_use_late_join",
       "rollback_use_manual_start",
       "rollback_use_player_prefs",
       "rollback_use_random_input",
@@ -19240,6 +20390,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "room_next",
       "room_previous",
       "room_restart",
+      "room_set_background_color",
+      "room_set_background_colour",
       "room_set_camera",
       "room_set_height",
       "room_set_persistent",
@@ -19284,6 +20436,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "shader_set_uniform_matrix_array",
       "shaders_are_supported",
       "shop_leave_rating",
+      "show_debug_log",
       "show_debug_message",
       "show_debug_message_ext",
       "show_debug_overlay",
@@ -19317,7 +20470,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "skeleton_attachment_exists",
       "skeleton_attachment_get",
       "skeleton_attachment_replace",
-      "skeleton_attachment_replace_color",
       "skeleton_attachment_replace_colour",
       "skeleton_attachment_set",
       "skeleton_bone_data_get",
@@ -19358,6 +20510,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "sprite_get_bbox_mode",
       "sprite_get_bbox_right",
       "sprite_get_bbox_top",
+      "sprite_get_convex_hull",
       "sprite_get_height",
       "sprite_get_info",
       "sprite_get_name",
@@ -19433,12 +20586,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "string_width",
       "string_width_ext",
       "struct_exists",
+      "struct_exists_from_hash",
       "struct_foreach",
       "struct_get",
       "struct_get_from_hash",
       "struct_get_names",
       "struct_names_count",
       "struct_remove",
+      "struct_remove_from_hash",
       "struct_set",
       "struct_set_from_hash",
       "surface_copy",
@@ -19453,11 +20608,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "surface_get_format",
       "surface_get_height",
       "surface_get_target",
+      "surface_get_target_depth",
       "surface_get_target_ext",
       "surface_get_texture",
+      "surface_get_texture_depth",
       "surface_get_width",
       "surface_getpixel",
       "surface_getpixel_ext",
+      "surface_has_depth",
       "surface_reset_target",
       "surface_resize",
       "surface_save",
@@ -19558,6 +20716,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "url_open",
       "url_open_ext",
       "url_open_full",
+      "uwp_appbar_add_element",
+      "uwp_appbar_enable",
+      "uwp_appbar_remove_element",
       "uwp_device_touchscreen_available",
       "uwp_livetile_badge_clear",
       "uwp_livetile_badge_notification",
@@ -19683,6 +20844,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "window_get_y",
       "window_handle",
       "window_has_focus",
+      "window_minimise",
+      "window_minimize",
       "window_mouse_get_delta_x",
       "window_mouse_get_delta_y",
       "window_mouse_get_locked",
@@ -19690,6 +20853,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "window_mouse_get_y",
       "window_mouse_set",
       "window_mouse_set_locked",
+      "window_post_message",
+      "window_restore",
       "window_set_caption",
       "window_set_color",
       "window_set_colour",
@@ -19707,18 +20872,20 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "window_view_mouse_get_y",
       "window_views_mouse_get_x",
       "window_views_mouse_get_y",
-      "winphone_tile_background_color",
-      "winphone_tile_background_colour",
       "zip_add_file",
       "zip_create",
       "zip_save",
       "zip_unzip",
-      "zip_unzip_async"
+      "zip_unzip_async",
     ];
-    const SYMBOLS = [
-      "AudioEffect",
-      "AudioEffectType",
-      "AudioLFOType",
+    
+    const LITERALS = [
+      "audiogroup_default", 
+      "GM_is_sandboxed", 
+      "self", 
+      "other", 
+      "all", 
+      "noone", 
       "GM_build_date",
       "GM_build_type",
       "GM_is_sandboxed",
@@ -19729,8 +20896,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "_GMFILE_",
       "_GMFUNCTION_",
       "_GMLINE_",
-      "alignmentH",
-      "alignmentV",
       "all",
       "animcurvetype_bezier",
       "animcurvetype_catmullrom",
@@ -19739,6 +20904,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "asset_font",
       "asset_object",
       "asset_path",
+      "asset_particlesystem",
       "asset_room",
       "asset_script",
       "asset_sequence",
@@ -19748,8 +20914,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "asset_tiles",
       "asset_timeline",
       "asset_unknown",
-      "audio_3D",
-      "audio_bus_main",
+      "audio_3d",
+      "audio_bus_main", 
       "audio_falloff_exponent_distance",
       "audio_falloff_exponent_distance_clamped",
       "audio_falloff_exponent_distance_scaled",
@@ -19843,7 +21009,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "c_white",
       "c_yellow",
       "cache_directory",
-      "characterSpacing",
       "cmpfunc_always",
       "cmpfunc_equal",
       "cmpfunc_greater",
@@ -19852,8 +21017,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "cmpfunc_lessequal",
       "cmpfunc_never",
       "cmpfunc_notequal",
-      "coreColor",
-      "coreColour",
       "cr_appstart",
       "cr_arrow",
       "cr_beam",
@@ -19888,8 +21051,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "display_portrait_flipped",
       "dll_cdecl",
       "dll_stdcall",
-      "dropShadowEnabled",
-      "dropShadowEnabled",
       "ds_type_grid",
       "ds_type_list",
       "ds_type_map",
@@ -19908,8 +21069,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "ef_snow",
       "ef_spark",
       "ef_star",
-      "effectsEnabled",
-      "effectsEnabled",
       "ev_alarm",
       "ev_animation_end",
       "ev_animation_event",
@@ -19929,9 +21088,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "ev_async_web_image_load",
       "ev_async_web_networking",
       "ev_async_web_steam",
-      "ev_audio_playback",
-      "ev_audio_playback_ended",
-      "ev_audio_recording",
       "ev_boundary",
       "ev_boundary_view0",
       "ev_boundary_view1",
@@ -19946,11 +21102,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "ev_collision",
       "ev_create",
       "ev_destroy",
-      "ev_dialog_async",
       "ev_draw",
       "ev_draw_begin",
       "ev_draw_end",
-      "ev_draw_normal",
       "ev_draw_post",
       "ev_draw_pre",
       "ev_end_of_path",
@@ -20034,8 +21188,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "ev_mouse_wheel_down",
       "ev_mouse_wheel_up",
       "ev_no_button",
-      "ev_no_more_health",
-      "ev_no_more_lives",
       "ev_other",
       "ev_outside",
       "ev_outside_view0",
@@ -20046,20 +21198,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "ev_outside_view5",
       "ev_outside_view6",
       "ev_outside_view7",
-      "ev_pre_create",
-      "ev_push_notification",
       "ev_right_button",
       "ev_right_press",
       "ev_right_release",
       "ev_room_end",
       "ev_room_start",
-      "ev_social",
       "ev_step",
       "ev_step_begin",
       "ev_step_end",
       "ev_step_normal",
-      "ev_system_event",
-      "ev_trigger",
       "ev_user0",
       "ev_user1",
       "ev_user10",
@@ -20076,38 +21223,23 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "ev_user7",
       "ev_user8",
       "ev_user9",
-      "ev_web_async",
-      "ev_web_cloud",
-      "ev_web_iap",
-      "ev_web_image_load",
-      "ev_web_networking",
-      "ev_web_sound_load",
-      "ev_web_steam",
-      "fa_archive",
       "fa_bottom",
       "fa_center",
-      "fa_directory",
-      "fa_hidden",
       "fa_left",
       "fa_middle",
-      "fa_none",
-      "fa_readonly",
       "fa_right",
-      "fa_sysfile",
       "fa_top",
+    "fa_none",
+      "fa_archive",
+      "fa_directory",
+      "fa_hidden",
+      "fa_readonly",
+      "fa_sysfile",
       "fa_volumeid",
       "false",
-      "frameSizeX",
-      "frameSizeY",
       "gamespeed_fps",
       "gamespeed_microseconds",
       "global",
-      "glowColor",
-      "glowColour",
-      "glowEnabled",
-      "glowEnabled",
-      "glowEnd",
-      "glowStart",
       "gp_axis_acceleration_x",
       "gp_axis_acceleration_y",
       "gp_axis_acceleration_z",
@@ -20190,11 +21322,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "layerelementtype_tile",
       "layerelementtype_tilemap",
       "layerelementtype_undefined",
-      "leaderboard_type_number",
-      "leaderboard_type_time_mins_secs",
       "lighttype_dir",
       "lighttype_point",
-      "lineSpacing",
       "m_axisx",
       "m_axisx_gui",
       "m_axisy",
@@ -20253,9 +21382,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "nineslice_stretch",
       "nineslice_top",
       "noone",
-      "of_challenge_lose",
-      "of_challenge_tie",
-      "of_challenge_win",
       "os_android",
       "os_gdk",
       "os_gxgames",
@@ -20266,26 +21392,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "os_permission_denied",
       "os_permission_denied_dont_request",
       "os_permission_granted",
-      "os_ps3",
       "os_ps4",
       "os_ps5",
-      "os_psvita",
       "os_switch",
       "os_tvos",
       "os_unknown",
-      "os_uwp",
-      "os_win8native",
       "os_windows",
-      "os_winphone",
-      "os_xboxone",
       "os_xboxseriesxs",
       "other",
-      "outlineColor",
-      "outlineColour",
-      "outlineDist",
-      "outlineEnabled",
-      "outlineEnabled",
-      "paragraphSpacing",
       "path_action_continue",
       "path_action_restart",
       "path_action_reverse",
@@ -20373,7 +21487,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "pt_shape_square",
       "pt_shape_star",
       "rollback_chat_message",
-      "rollback_connect_error",
       "rollback_connect_info",
       "rollback_connected_to_peer",
       "rollback_connection_rejected",
@@ -20424,11 +21537,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "seqtracktype_spriteframes",
       "seqtracktype_string",
       "seqtracktype_text",
-      "shadowColor",
-      "shadowColour",
-      "shadowOffsetX",
-      "shadowOffsetY",
-      "shadowSoftness",
       "sprite_add_ext_error_cancelled",
       "sprite_add_ext_error_decompressfailed",
       "sprite_add_ext_error_loadfailed",
@@ -20452,21 +21560,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "tf_anisotropic",
       "tf_linear",
       "tf_point",
-      "thickness",
       "tile_flip",
       "tile_index_mask",
       "tile_mirror",
       "tile_rotate",
-      "time_source_expire_after",
-      "time_source_expire_nearest",
-      "time_source_game",
+      "tileset_get_name",
       "time_source_global",
-      "time_source_state_active",
+      "time_source_game",
+      "time_source_units_seconds",
+      "time_source_units_frames",
+      "time_source_expire_nearest",
+      "time_source_expire_after",
       "time_source_state_initial",
+      "time_source_state_active",
       "time_source_state_paused",
       "time_source_state_stopped",
-      "time_source_units_frames",
-      "time_source_units_seconds",
       "timezone_local",
       "timezone_utc",
       "tm_countvsyncs",
@@ -20558,13 +21666,113 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "vk_subtract",
       "vk_tab",
       "vk_up",
-      "wallpaper_config",
-      "wallpaper_subscription_data",
-      "wrap"
     ];
-    const LANGUAGE_VARIABLES = [
-      "alarm",
-      "application_surface",
+
+    /**
+     * Variables which are implicitly present on object instances, and are highlighted both standalone
+     * or in a dot access on an instance's struct.
+     */
+    const LANGUAGE_INSTANCE_VARIABLES = [
+    "x",
+      "y",
+      "xprevious",
+      "yprevious",
+      "xstart",
+      "ystart",
+      "hspeed",
+      "vspeed",
+      "direction",
+    "drawn_by_sequence",
+    "event_number",
+    "event_object",
+    "event_type",
+    "speed",
+      "friction",
+      "gravity",
+      "gravity_direction",
+    "path_index",
+      "path_position",
+      "path_positionprevious",
+      "path_speed",
+      "path_scale",
+      "path_orientation",
+      "path_endaction",
+      "object_index",
+    "id",
+      "image_alpha",
+      "image_angle",
+      "image_blend",
+      "image_index",
+      "image_number",
+      "image_speed",
+      "image_xscale",
+      "image_yscale",
+    "in_collision_tree",
+      "in_sequence",
+      "solid",
+      "persistent",
+      "mask_index",
+      "depth",
+      "visible",
+      "layer",
+      "instance_count",
+      "instance_id",
+    "alarm",
+    "timeline_index",
+      "timeline_position",
+      "timeline_speed",
+      "timeline_running",
+      "timeline_loop",
+    "sprite_index",
+      "sprite_width",
+      "sprite_height",
+      "sprite_xoffset",
+      "sprite_yoffset",
+      "bbox_left",
+      "bbox_right",
+      "bbox_top",
+      "bbox_bottom",
+    "phy_rotation",
+      "phy_position_x",
+      "phy_position_y",
+      "phy_angular_velocity",
+      "phy_linear_velocity_x",
+      "phy_linear_velocity_y",
+      "phy_speed_x",
+      "phy_speed_y",
+      "phy_speed",
+      "phy_angular_damping",
+      "phy_linear_damping",
+      "phy_bullet",
+      "phy_fixed_rotation",
+      "phy_active",
+      "phy_mass",
+      "phy_inertia",
+      "phy_com_x",
+      "phy_com_y",
+      "phy_dynamic",
+      "phy_kinematic",
+      "phy_sleeping",
+      "phy_collision_points",
+      "phy_collision_x",
+      "phy_collision_y",
+      "phy_col_normal_x",
+      "phy_col_normal_y",
+      "phy_position_xprevious",
+      "phy_position_yprevious",
+    "player_id",
+      "player_local",
+      "player_avatar_url",
+      "player_avatar_sprite",
+      "player_user_id",
+      "player_type",
+    "sequence_instance",
+    ];
+
+    // many of these look like enumerables to me (see comments below)
+    const LANGUAGE_GLOBAL_VARIABLES = [
+      "wallpaper_config", 
+      "wallpaper_subscription_data", 
       "argument",
       "argument0",
       "argument1",
@@ -20583,191 +21791,538 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "argument14",
       "argument15",
       "argument_count",
-      "async_load",
-      "background_color",
-      "background_colour",
-      "background_showcolor",
-      "background_showcolour",
-      "bbox_bottom",
-      "bbox_left",
-      "bbox_right",
-      "bbox_top",
-      "browser_height",
-      "browser_width",
-      "colour?ColourTrack",
-      "current_day",
-      "current_hour",
-      "current_minute",
-      "current_month",
-      "current_second",
-      "current_time",
-      "current_weekday",
-      "current_year",
-      "cursor_sprite",
-      "debug_mode",
-      "delta_time",
-      "depth",
-      "direction",
+    "debug_mode",
       "display_aa",
-      "drawn_by_sequence",
-      "event_action",
-      "event_data",
-      "event_number",
-      "event_object",
-      "event_type",
       "font_texture_page_size",
       "fps",
       "fps_real",
-      "friction",
-      "game_display_name",
-      "game_id",
-      "game_project_name",
-      "game_save_id",
-      "gravity",
-      "gravity_direction",
+      "current_time",
+      "current_year",
+      "current_month",
+      "current_day",
+      "current_weekday",
+      "current_hour",
+      "current_minute",
+      "current_second",
+      "room",
+      "room_first",
+      "room_last",
+      "room_width",
+      "room_height",
+      "room_caption",
+      "room_persistent",
+      "score",
+      "lives",
       "health",
-      "hspeed",
-      "iap_data",
-      "id",
-      "image_alpha",
-      "image_angle",
-      "image_blend",
-      "image_index",
-      "image_number",
-      "image_speed",
-      "image_xscale",
-      "image_yscale",
-      "in_collision_tree",
-      "in_sequence",
-      "instance_count",
-      "instance_id",
+      "application_surface",
       "keyboard_key",
       "keyboard_lastchar",
       "keyboard_lastkey",
       "keyboard_string",
-      "layer",
-      "lives",
-      "longMessage",
-      "managed",
-      "mask_index",
-      "message",
-      "mouse_button",
-      "mouse_lastbutton",
       "mouse_x",
       "mouse_y",
-      "object_index",
-      "os_browser",
-      "os_device",
-      "os_type",
-      "os_version",
-      "path_endaction",
-      "path_index",
-      "path_orientation",
-      "path_position",
-      "path_positionprevious",
-      "path_scale",
-      "path_speed",
-      "persistent",
-      "phy_active",
-      "phy_angular_damping",
-      "phy_angular_velocity",
-      "phy_bullet",
-      "phy_col_normal_x",
-      "phy_col_normal_y",
-      "phy_collision_points",
-      "phy_collision_x",
-      "phy_collision_y",
-      "phy_com_x",
-      "phy_com_y",
-      "phy_dynamic",
-      "phy_fixed_rotation",
-      "phy_inertia",
-      "phy_kinematic",
-      "phy_linear_damping",
-      "phy_linear_velocity_x",
-      "phy_linear_velocity_y",
-      "phy_mass",
-      "phy_position_x",
-      "phy_position_xprevious",
-      "phy_position_y",
-      "phy_position_yprevious",
-      "phy_rotation",
-      "phy_sleeping",
-      "phy_speed",
-      "phy_speed_x",
-      "phy_speed_y",
-      "player_avatar_sprite",
-      "player_avatar_url",
-      "player_id",
-      "player_local",
-      "player_type",
-      "player_user_id",
+      "mouse_button",
+      "mouse_lastbutton",
+      "cursor_sprite",
+      "view_enabled",
+      "view_current",
+      "view_visible",
+      "view_xview",
+      "view_yview",
+      "view_wview",
+      "view_hview",
+      "view_xport",
+      "view_yport",
+      "view_wport",
+      "view_hport",
+      "view_hborder",
+      "view_vborder",
+      "view_hspeed",
+      "view_vspeed",
+      "view_object",
+      "view_surface_id",
+      "view_camera",
+      "game_display_name",
+      "game_project_name",
+      "game_save_id",
+      "working_directory",
+      "temp_directory",
       "program_directory",
-      "rollback_api_server",
-      "rollback_confirmed_frame",
+      "browser_width",
+      "browser_height",
+      "os_type",
+      "os_device",
+      "os_browser",
+      "os_version",
+      "async_load",
+      "delta_time",
+      "webgl_enabled",
+      "event_data",
+      "managed",
       "rollback_current_frame",
       "rollback_event_id",
       "rollback_event_param",
       "rollback_game_running",
-      "room",
-      "room_first",
-      "room_height",
-      "room_last",
-      "room_persistent",
-      "room_speed",
-      "room_width",
-      "score",
-      "script",
-      "sequence_instance",
-      "solid",
-      "speed",
-      "sprite_height",
-      "sprite_index",
-      "sprite_width",
-      "sprite_xoffset",
-      "sprite_yoffset",
-      "stacktrace",
-      "temp_directory",
-      "timeline_index",
-      "timeline_loop",
-      "timeline_position",
-      "timeline_running",
-      "timeline_speed",
-      "view_camera",
-      "view_current",
-      "view_enabled",
-      "view_hport",
-      "view_surface_id",
-      "view_visible",
-      "view_wport",
-      "view_xport",
-      "view_yport",
-      "visible",
-      "vspeed",
-      "webgl_enabled",
-      "working_directory",
-      "x",
-      "xprevious",
-      "xstart",
-      "y",
-      "yprevious",
-      "ystart"
+      "rollback_confirmed_frame",
+      "rollback_api_server",
     ];
+
+    const LANGUAGE_VARIABLES = LANGUAGE_GLOBAL_VARIABLES.concat(LANGUAGE_INSTANCE_VARIABLES);
+
+    /**
+     * Regex for some sort of identifier - i.e, a valid name of something in code.
+     */
+    const VALID_IDENTIFIER_RE = /[a-zA-Z_][a-zA-Z0-9_]*/;
+    /**
+     * Regex for a dot separating some LHS and RHS expression with optional whitespace (as this is
+     * supported in the engine.)
+     */
+    const DOT_ACCESSOR_RE = /(\s*)\.(\s*)\b/;
+
+    /**
+     * Expressions, which form part of a valid statement.
+     * @type {Object[]}
+     */
+    const EXPRESSION = [];
+
+    /**
+     * A single-line comment.
+     */
+    const COMMENT_LINE = hljs.COMMENT('//', /$/);
+
+    const JSDOC_TYPE_PARAM_RE = /{ *[a-zA-Z_][a-zA-Z0-9_\.<>\|]* *} */;
+
+    const JSDOC_ANNOTATIONS = [
+      {
+        match: /@((desc(ription)?)|ignore|pure|deprecated|(func(tion)?))\b/,
+        scope: "doctag"
+      },
+      {
+        match: [
+          /@(self|context) +/,
+          VALID_IDENTIFIER_RE,
+        ],
+        scope: {
+          1: "doctag",
+          2: "type",
+        }
+      },
+      {
+        match: [
+          /(@return)s? */,
+          JSDOC_TYPE_PARAM_RE
+        ],
+        scope: {
+          1: "doctag",
+          2: "type",
+        },
+      },
+      {
+        match: [
+          /@((param(eter)?)|arg(ument)?) */,
+          JSDOC_TYPE_PARAM_RE,
+          /\[?/,
+          VALID_IDENTIFIER_RE,
+          /(( *=[^\n]+?)?\])? *?/
+        ],
+        scope: {
+          1: "doctag",
+          2: "type",
+          3: "params",
+          4: "params",
+          5: "params",
+        },
+      }
+    ];
+
+    /**
+     * A comment that documents a function using the same style as JSDoc for JavaScript.
+     */
+    const COMMENT_JSDOC = {
+      begin: /\/\/\//,
+      end: /$/,
+      contains: JSDOC_ANNOTATIONS,
+    };
+
+    /**
+     * A comment that documents a function using the same style as JSDoc for JavaScript.
+     */
+    const COMMENT_BLOCK_JSDOC = {
+      begin: /\/\*\*/,
+      end: /\*\//,
+      contains: JSDOC_ANNOTATIONS
+    };
+
+    /**
+     * Modes for the types of comments supported in GML.
+     */
+    const COMMENT = {
+      scope: "comment",
+      variants: [
+        COMMENT_JSDOC,
+        COMMENT_BLOCK_JSDOC,
+        COMMENT_LINE,
+        hljs.C_BLOCK_COMMENT_MODE,
+      ]
+    };
+
+    /**
+     * A template string substitution. `contains` is filled in after `EXPRESSION` is defined due to
+     * nesting.
+     */
+    const STRING_SUBSTITUTION = {
+      begin: /{/,
+      end: /}/,
+      beginScope: "punctuation",
+      endScope: "punctuation",
+      scope: "subst",
+      contains: EXPRESSION
+    };
+
+    /**
+     * A template string substitution for use with the older `string()` optional args with `"{0}"`,
+     * etc.
+     */
+    const STRING_NUMERICAL_SUBSTITUTION = {
+      match: [
+        /{/,
+        /[0-9]+/,
+        /}/
+      ],
+      scope: {
+        1: "subst",
+        2: "number",
+        3: "subst"
+      }
+    };
+
+    /**
+     * An escape sequence in a string.
+     */
+    const STRING_ESCAPE = {
+      scope: "char.escape",
+      variants: [
+        { match: /\\u[a-fA-F0-9]{1,6}/ },
+        { match: /\\\S/ }
+      ]
+    };
+
+    /**
+     * Various types of strings supported in the engine.
+     */
+    const STRING = {
+      scope: "string",
+      variants: [
+        {
+          begin: /\$"/,
+          end: /"/,
+          illegal: /\n/,
+          contains: [
+            STRING_ESCAPE,
+            STRING_SUBSTITUTION
+          ]
+        },
+        {
+          begin: /@'/,
+          end: /'/,
+          contains: [STRING_NUMERICAL_SUBSTITUTION]
+        },
+        {
+          begin: /@"/,
+          end: /"/,
+          contains: [STRING_NUMERICAL_SUBSTITUTION]
+        },
+        {
+          begin: /"/,
+          end: /"/,
+          illegal: /\n/,
+          contains: [
+            STRING_ESCAPE,
+            STRING_NUMERICAL_SUBSTITUTION
+          ]
+        }
+      ]
+    };
+
+    /**
+     * Various representations of numbers
+     */
+    const NUMBER = {
+      scope: "number",
+      variants: [
+        { match: /(\B|^)\$[0-9a-fA-F][0-9a-fA-F_]*/ },
+        { match: /(\B|^)#[0-9a-fA-F]{6}/ },
+        { match: /\b0x[0-9a-fA-F_]+/ },
+        { match: /\b0b[01_]+/ },
+        { match: /\b[0-9][0-9_]*\.[0-9][0-9_]*/ },
+        { match: /\b[0-9][0-9_]*\.?/ }
+      ]
+    };
+
+    const COMMENT_LINE_INNER = {
+      match: /[^\n]+/,
+      scope: "comment"
+    };
+
+    /**
+     * Dot accessor usage.
+     */
+    const PROP_ACCESS = [
+      {
+        match: [
+          DOT_ACCESSOR_RE,
+          VALID_IDENTIFIER_RE,
+          /\s*\(/
+        ],
+        scope: {
+          2: "title.function.invoke"
+        }
+      },
+      {
+        match: [
+          DOT_ACCESSOR_RE,
+          LANGUAGE_INSTANCE_VARIABLES.join('|')
+        ],
+        scope: {
+          2: "variable.language"
+        }
+      },
+      {
+        match: [
+          DOT_ACCESSOR_RE,
+          VALID_IDENTIFIER_RE
+        ],
+        scope: {
+          2: "property"
+        }
+      }
+    ];
+
+    /**
+     * Function call sites, just looking for `<ident>(`. This creates false positives
+     * for keywords such as `if (<condition>)`, so has lower priority in the mode `contains` list.
+     */
+    const FUNCTION_CALL = {
+      match: [
+        VALID_IDENTIFIER_RE,
+        /\s*/,
+        /\(/
+      ],
+      scope: {
+        1: "title.function.invoke"
+      }
+    };
+
+    /**
+     * The manual likes using `obj_` and such to define assets. Sneaky trick to make it look nicer :P
+     */
+    const USER_ASSET_CONSTANT = {
+      scope: "variable.constant",
+      match: /(?:spr_|obj_)[a-zA-Z0-9_]+/
+    };
+
+    /**
+     * Match for the accessor for a `ds_map`. This exists to disambiguate from ternaries, which would
+     * otherwise consume the match for a struct literal member.
+     */
+    const DS_MAP_ACCESS = {
+      match: /\[\?/
+    };
+
+    /**
+     * A ternary expression, matching partial ternary as `? <EXPRESSION> :`.
+     * Effectively exists to prevent {@link STRUCT_LITERAL_MEMBER} from stealing `<EXPRESSION> :`.
+     */
+    const TERNARY = {
+      begin: /\?/,
+      end: /:/,
+      contains: EXPRESSION
+    };
+
+    const SWITCH_CASE = {
+      begin: [
+        /case/,
+        /\s+/
+      ],
+      end: /:/,
+      scope: {
+        1: "keyword"
+      },
+      contains: EXPRESSION
+    };
+
+    /**
+     * A struct variable declaration, of `<ident>:`
+     */
+    const STRUCT_LITERAL_MEMBER = {
+      match: [
+        /\b/,
+        VALID_IDENTIFIER_RE,
+        /\s*:/
+      ],
+      scope: {
+        2: "variable"
+      }
+    };
+
+    /**
+     * A function declaration matching for:
+     * ```gml
+     * function <ident>(
+     * ```
+     */
+    const FUNCTION_DECLARATION = {
+      match: [
+        /function/,
+        /\s+/,
+        VALID_IDENTIFIER_RE,
+        /\s*\(/
+      ],
+      scope: {
+        1: "keyword",
+        3: "title.function"
+      }
+    };
+
+    /**
+     * An enum definition in the form:
+     * ```gml
+     * enum <ident> {
+     *     <ident> [= <expr>][,]
+     * }
+     * ```
+     */
+    const ENUM_DEFINITION = {
+      begin: [
+        /enum/,
+        /\s+/,
+        VALID_IDENTIFIER_RE,
+        /\s*{/
+      ],
+      end: /}/,
+      scope: {
+        1: "keyword",
+        3: "variable.constant"
+      },
+      contains: [
+        COMMENT,
+        {
+          begin: [
+            VALID_IDENTIFIER_RE,
+            /\s*=\s*/
+          ],
+          end: /,|$|}/,
+          scope: {
+            1: "variable.constant"
+          },
+          contains: [NUMBER]
+        },
+        {
+          match: VALID_IDENTIFIER_RE,
+          scope: "variable.constant"
+        }
+      ]
+    };
+
+    EXPRESSION.push(
+      STRING,
+      DS_MAP_ACCESS,
+      TERNARY,
+      PROP_ACCESS,
+      NUMBER,
+      FUNCTION_CALL,
+      USER_ASSET_CONSTANT,
+      {
+        match: VALID_IDENTIFIER_RE,
+        keywords: {
+          keyword: KEYWORDS,
+          literal: LITERALS,
+          "title.function": BUILT_IN_FUNCTIONS,
+          "variable.language": LANGUAGE_VARIABLES
+        }
+      }
+    );
+
+    /**
+     * Pre-processor modes for macro definitions and regions.
+     */
+    const PREPROCESSOR = {
+      end: /$/,
+      variants: [
+        {
+          begin: [
+            /#macro/,
+            /\s+/,
+            VALID_IDENTIFIER_RE,
+            /:/,
+            VALID_IDENTIFIER_RE
+          ],
+          scope: {
+            1: "meta",
+            3: "variable.constant",
+            4: "punctuation",
+            5: "variable.constant"
+          },
+          contains: [
+            ...EXPRESSION,
+            COMMENT,
+            {
+              match: /\\\n/
+            }
+          ]
+        },
+        {
+          begin: [
+            /#macro/,
+            /\s+/,
+            VALID_IDENTIFIER_RE
+          ],
+          scope: {
+            1: "meta",
+            3: "variable.constant"
+          },
+          contains: [
+            ...EXPRESSION,
+            COMMENT,
+            {
+              match: /\\\n/
+            }
+          ]
+        },
+        {
+          begin: /#(end)?region\b/,
+          beginScope: "meta",
+          contains: [COMMENT_LINE_INNER]
+        }
+      ]
+    };
+
     return {
       name: 'GML',
-      case_insensitive: false, // language is case-insensitive
       keywords: {
         keyword: KEYWORDS,
-        built_in: BUILT_INS,
-        symbol: SYMBOLS,
+        literal: LITERALS,
+        "title.function": BUILT_IN_FUNCTIONS,
         "variable.language": LANGUAGE_VARIABLES
       },
       contains: [
-        hljs.C_LINE_COMMENT_MODE,
-        hljs.C_BLOCK_COMMENT_MODE,
-        hljs.APOS_STRING_MODE,
-        hljs.QUOTE_STRING_MODE,
-        hljs.C_NUMBER_MODE
+        COMMENT,
+        PREPROCESSOR,
+        NUMBER,
+        STRING,
+        ENUM_DEFINITION,
+        SWITCH_CASE,
+        {
+          // Prevent keywords being taken by function calls.
+          beginKeywords: KEYWORDS.join(" ")
+        },
+        DS_MAP_ACCESS,
+        TERNARY,
+        STRUCT_LITERAL_MEMBER,
+        FUNCTION_DECLARATION,
+        FUNCTION_CALL,
+        USER_ASSET_CONSTANT,
+        PROP_ACCESS
       ]
     };
   }
@@ -20777,7 +22332,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('gml', hljsGrammar);
-  })();/*! `go` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `go` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -20792,6 +22347,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   */
 
   function go(hljs) {
+    const regex = hljs.regex;
     const LITERALS = [
       "true",
       "false",
@@ -20801,12 +22357,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const BUILT_INS = [
       "append",
       "cap",
+      "clear",
       "close",
       "complex",
       "copy",
       "imag",
       "len",
       "make",
+      "max",
+      "min",
       "new",
       "panic",
       "print",
@@ -20816,8 +22375,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "delete"
     ];
     const TYPES = [
+      "any",
       "bool",
       "byte",
+      "comparable",
       "complex64",
       "complex128",
       "error",
@@ -20870,6 +22431,22 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       literal: LITERALS,
       built_in: BUILT_INS
     };
+    const PARAMS = {
+      scope: 'params',
+      begin: /\(/,
+      end: /\)/,
+      endsParent: true,
+      keywords: KEYWORDS,
+      illegal: /["']/
+    };
+    // a method's receiver, ie the `(c *exec.Cmd)` of `func (c *exec.Cmd) Run()` -
+    // it must not end the function mode, otherwise the method name that follows
+    // it is never seen; only a parenthesized group directly followed by
+    // `name(` qualifies, so a plain function's argument list is unaffected
+    const RECEIVER = hljs.inherit(PARAMS, {
+      begin: regex.concat(/\(/, regex.lookahead(/[^)]+\)\s*(?!func\b)[a-zA-Z_]\w*\s*\(/)),
+      endsParent: false
+    });
     return {
       name: 'Go',
       aliases: [ 'golang' ],
@@ -20905,6 +22482,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
               relevance: 0
             },
             {
+              match: /-?\b0[bB](_?[01])*i?/, // leading 0b binary
+              relevance: 0
+            },
+            {
               match: /-?\.\d(_?\d)*([eE][+-]?\d(_?\d)*)?i?/, // decimal without a present digit before . (making a digit afterwards required)
               relevance: 0
             },
@@ -20922,15 +22503,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           end: '\\s*(\\{|$)',
           excludeEnd: true,
           contains: [
+            RECEIVER,
             hljs.TITLE_MODE,
-            {
-              className: 'params',
-              begin: /\(/,
-              end: /\)/,
-              endsParent: true,
-              keywords: KEYWORDS,
-              illegal: /["']/
-            }
+            PARAMS
           ]
         }
       ]
@@ -20942,7 +22517,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('go', hljsGrammar);
-  })();/*! `golo` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `golo` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -21032,7 +22607,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('golo', hljsGrammar);
-  })();/*! `gradle` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `gradle` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -21231,7 +22806,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('gradle', hljsGrammar);
-  })();/*! `graphql` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `graphql` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -21318,10 +22893,45 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('graphql', hljsGrammar);
-  })();/*! `groovy` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `groovy` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
+
+  // https://docs.oracle.com/javase/specs/jls/se15/html/jls-3.html#jls-3.10
+  var decimalDigits = '[0-9](_*[0-9])*';
+  var frac = `\\.(${decimalDigits})`;
+  var hexDigits = '[0-9a-fA-F](_*[0-9a-fA-F])*';
+  var NUMERIC = {
+    className: 'number',
+    variants: [
+      // DecimalFloatingPointLiteral
+      // including ExponentPart
+      { begin: `(\\b(${decimalDigits})((${frac})|\\.)?|(${frac}))` +
+        `[eE][+-]?(${decimalDigits})[fFdD]?\\b` },
+      // excluding ExponentPart
+      { begin: `\\b(${decimalDigits})((${frac})[fFdD]?\\b|\\.([fFdD]\\b)?)` },
+      { begin: `(${frac})[fFdD]?\\b` },
+      { begin: `\\b(${decimalDigits})[fFdD]\\b` },
+
+      // HexadecimalFloatingPointLiteral
+      { begin: `\\b0[xX]((${hexDigits})\\.?|(${hexDigits})?\\.(${hexDigits}))` +
+        `[pP][+-]?(${decimalDigits})[fFdD]?\\b` },
+
+      // DecimalIntegerLiteral
+      { begin: '\\b(0|[1-9](_*[0-9])*)[lL]?\\b' },
+
+      // HexIntegerLiteral
+      { begin: `\\b0[xX](${hexDigits})[lL]?\\b` },
+
+      // OctalIntegerLiteral
+      { begin: '\\b0(_*[0-7])*[lL]?\\b' },
+
+      // BinaryIntegerLiteral
+      { begin: '\\b0[bB][01](_*[01])*[lL]?\\b' },
+    ],
+    relevance: 0
+  };
 
   /*
    Language: Groovy
@@ -21330,6 +22940,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
    Website: https://groovy-lang.org
    Category: system
    */
+
 
   function variants(variants, obj = {}) {
     obj.variants = variants;
@@ -21366,10 +22977,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       begin: /~?\/[^\/\n]+\//,
       contains: [ hljs.BACKSLASH_ESCAPE ]
     };
-    const NUMBER = variants([
-      hljs.BINARY_NUMBER_MODE,
-      hljs.C_NUMBER_MODE
-    ]);
+    // Groovy uses the same numeric literal grammar as Java, including
+    // underscores as digit separators (e.g. 1_000, 0xFF_EC, 0b1010_0101).
+    const NUMBER = NUMERIC;
     const STRING = variants([
       {
         begin: /"""/,
@@ -21517,7 +23127,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('groovy', hljsGrammar);
-  })();/*! `haml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `haml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -21532,6 +23142,61 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
   // TODO support filter tags like :javascript, support inline HTML
   function haml(hljs) {
+    const SELECTOR_ID = {
+      scope: 'selector-id',
+      match: /#[\w-]+/
+    };
+    const SELECTOR_CLASS = {
+      scope: 'selector-class',
+      match: /\.[\w-]+/
+    };
+    const RUBY_HASH_ATTRS = {
+      begin: /\{/,
+      end: /\}/,
+      contains: [
+        {
+          begin: /:\w+\s*=>/,
+          end: /,\s+/,
+          returnBegin: true,
+          endsWithParent: true,
+          contains: [
+            {
+              scope: 'attr',
+              match: /:\w+/
+            },
+            hljs.APOS_STRING_MODE,
+            hljs.QUOTE_STRING_MODE,
+            {
+              match: /\w+/
+            }
+          ]
+        }
+      ]
+    };
+    const HTML_ATTRS = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [
+        {
+          begin: /\w+\s*=/,
+          end: /\s+/,
+          returnBegin: true,
+          endsWithParent: true,
+          contains: [
+            {
+              scope: 'attr',
+              match: /\w+/
+            },
+            hljs.APOS_STRING_MODE,
+            hljs.QUOTE_STRING_MODE,
+            {
+              match: /\w+/
+            }
+          ]
+        }
+      ]
+    };
+
     return {
       name: 'HAML',
       case_insensitive: true,
@@ -21562,64 +23227,22 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
               className: 'selector-tag',
               begin: '\\w+'
             },
-            {
-              className: 'selector-id',
-              begin: '#[\\w-]+'
-            },
-            {
-              className: 'selector-class',
-              begin: '\\.[\\w-]+'
-            },
-            {
-              begin: /\{\s*/,
-              end: /\s*\}/,
-              contains: [
-                {
-                  begin: ':\\w+\\s*=>',
-                  end: ',\\s+',
-                  returnBegin: true,
-                  endsWithParent: true,
-                  contains: [
-                    {
-                      className: 'attr',
-                      begin: ':\\w+'
-                    },
-                    hljs.APOS_STRING_MODE,
-                    hljs.QUOTE_STRING_MODE,
-                    {
-                      begin: '\\w+',
-                      relevance: 0
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              begin: '\\(\\s*',
-              end: '\\s*\\)',
-              excludeEnd: true,
-              contains: [
-                {
-                  begin: '\\w+\\s*=',
-                  end: '\\s+',
-                  returnBegin: true,
-                  endsWithParent: true,
-                  contains: [
-                    {
-                      className: 'attr',
-                      begin: '\\w+',
-                      relevance: 0
-                    },
-                    hljs.APOS_STRING_MODE,
-                    hljs.QUOTE_STRING_MODE,
-                    {
-                      begin: '\\w+',
-                      relevance: 0
-                    }
-                  ]
-                }
-              ]
-            }
+            SELECTOR_ID,
+            SELECTOR_CLASS,
+            RUBY_HASH_ATTRS,
+            HTML_ATTRS
+          ]
+        },
+        {
+          scope: 'tag',
+          // implicit div: the line starts directly with `.class` or `#id`;
+          // `[\w-]` keeps `#{interpolation}` out of this case
+          begin: /^\s*(?=[.#][\w-])/,
+          contains: [
+            SELECTOR_ID,
+            SELECTOR_CLASS,
+            RUBY_HASH_ATTRS,
+            HTML_ATTRS
           ]
         },
         { begin: '^\\s*[=~]\\s*' },
@@ -21639,7 +23262,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('haml', hljsGrammar);
-  })();/*! `handlebars` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `handlebars` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -21906,7 +23529,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('handlebars', hljsGrammar);
-  })();/*! `haskell` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `haskell` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22054,7 +23677,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           className: 'class',
           begin: '\\b(data|(new)?type)\\b',
           end: '$',
-          keywords: 'data family type newtype deriving',
+          keywords: 'data family type newtype deriving where',
           contains: [
             PRAGMA,
             CONSTRUCTOR,
@@ -22132,7 +23755,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('haskell', hljsGrammar);
-  })();/*! `haxe` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `haxe` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22211,26 +23834,25 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           keywords: { keyword: 'if else elseif end error' }
         },
         {
-          className: 'type', // function types
-          begin: /:[ \t]*/,
-          end: /[^A-Za-z0-9_ \t\->]/,
-          excludeBegin: true,
-          excludeEnd: true,
-          relevance: 0
+          match: [
+            /:/,
+            /[ \t]*/,
+            '(?!(?:true|false|null)\\b)' + IDENT_RE
+          ],
+          scope: {
+            3: "type"
+          }
         },
         {
-          className: 'type', // types
-          begin: /:[ \t]*/,
-          end: /\W/,
-          excludeBegin: true,
-          excludeEnd: true
-        },
-        {
-          className: 'type', // instantiation
-          beginKeywords: 'new',
-          end: /\W/,
-          excludeBegin: true,
-          excludeEnd: true
+          match: [
+            /\bnew\b/,
+            /\s+/,
+            IDENT_RE + '(?:\\.' + IDENT_RE + ')*'
+          ],
+          scope: {
+            1: "keyword",
+            3: "type"
+          }
         },
         {
           className: 'title.class', // enums
@@ -22308,7 +23930,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('haxe', hljsGrammar);
-  })();/*! `hsp` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `hsp` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22376,7 +23998,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('hsp', hljsGrammar);
-  })();/*! `http` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `http` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22482,7 +24104,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('http', hljsGrammar);
-  })();/*! `hy` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `hy` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22628,7 +24250,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('hy', hljsGrammar);
-  })();/*! `inform7` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `inform7` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22707,7 +24329,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('inform7', hljsGrammar);
-  })();/*! `ini` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ini` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22722,12 +24344,33 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
   function ini(hljs) {
     const regex = hljs.regex;
+
+    // TODO: post v12 lets use look-behind, until then a callback filter is used
+    // const VALUE_BOUNDARY_RE = /(?<![\w.])/;
+    function VALUE_BOUNDARY_CALLBACK(matchdata, response) {
+      if (matchdata.index > 0) {
+        const charBeforeMatch = matchdata.input[matchdata.index - 1];
+        if (/[\w.]/.test(charBeforeMatch)) {
+          // a number inside a larger bare token, like the `2` of `TLSv1.2`,
+          // is not a value of its own
+          response.ignoreMatch();
+          return;
+        }
+      }
+
+      // a number followed by `.digits` is part of a dotted token like `1.2.3`
+      const nextTwo = matchdata.input.slice(matchdata.index + matchdata[0].length, matchdata.index + matchdata[0].length + 2);
+      if (/^\.\d$/.test(nextTwo)) {
+        response.ignoreMatch();
+      }
+    }
+
     const NUMBERS = {
-      className: 'number',
+      scope: 'number',
       relevance: 0,
       variants: [
-        { begin: /([+-]+)?[\d]+_[\d_]+/ },
-        { begin: hljs.NUMBER_RE }
+        { begin: /([+-]+)?[\d]+_[\d_]+/, 'on:begin': VALUE_BOUNDARY_CALLBACK },
+        { begin: hljs.NUMBER_RE, 'on:begin': VALUE_BOUNDARY_CALLBACK }
       ]
     };
     const COMMENTS = hljs.COMMENT();
@@ -22837,7 +24480,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ini', hljsGrammar);
-  })();/*! `irpf90` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `irpf90` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -22953,7 +24596,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('irpf90', hljsGrammar);
-  })();/*! `isbl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `isbl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -26167,7 +27810,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('isbl', hljsGrammar);
-  })();/*! `java` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `java` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -26237,9 +27880,27 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   /** @type LanguageFn */
   function java(hljs) {
     const regex = hljs.regex;
+
+    // A Java identifier consisting of letters, digits, underscore or dollar sign, not beginning with a digit
     const JAVA_IDENT_RE = '[\u00C0-\u02B8a-zA-Z_$][\u00C0-\u02B8a-zA-Z_$0-9]*';
-    const GENERIC_IDENT_RE = JAVA_IDENT_RE
-      + recurRegex('(?:<' + JAVA_IDENT_RE + '~~~(?:\\s*,\\s*' + JAVA_IDENT_RE + '~~~)*>)?', /~~~/g, 2);
+
+    // Optional 1..n pairs of square brackets identifying an array type
+    const ARRAY_BRACKETS_OPTIONAL_RE = '(?:(?:\\s*\\[\\s*])+)?';
+
+    // A simple Java type: a type name (optionally package-qualified), optionally followed by type arguments and/or array brackets
+    // '<@@@>' is replaced with the pattern for optional type arguments by recurRegex below.
+    const SIMPLE_TYPE_RE = JAVA_IDENT_RE + '(?:\\.' + JAVA_IDENT_RE + ')*<@@@>' + ARRAY_BRACKETS_OPTIONAL_RE;
+
+    // A bounded (? extends Number) or unbounded (?) wildcard type
+    const WILDCARD_TYPE_RE = '\\?(?:\\s+(?:extends|super)\\s+' + SIMPLE_TYPE_RE + ')?';
+
+    // A Java type argument, consisting of a wildcard or simple type
+    const TYPE_ARG_RE = '(?:' + WILDCARD_TYPE_RE + '|' + SIMPLE_TYPE_RE + ')';
+
+    // Pattern for optional generic type arguments in angle brackets with up to 2 levels of nested type arguments
+    const TYPE_ARGS_OPTIONAL_RE = recurRegex('(?:\\s*<\\s*' + TYPE_ARG_RE + '(?:\\s*,\\s*' + TYPE_ARG_RE + ')*\\s*>)?',
+                                             /<@@@>/g, 2);
+
     const MAIN_KEYWORDS = [
       'synchronized',
       'abstract',
@@ -26394,17 +28055,24 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           scope: "keyword"
         },
         {
+          // Expression keywords prevent keyword-led expressions from being
+          // recognized as variable or method declarations.
+          beginKeywords: 'new throw return else yield assert',
+          relevance: 0
+        },
+        {
           begin: [
-            regex.concat(/(?!else)/, JAVA_IDENT_RE),
-            /\s+/,
             JAVA_IDENT_RE,
-            /\s+/,
+            regex.concat(TYPE_ARGS_OPTIONAL_RE, ARRAY_BRACKETS_OPTIONAL_RE, /\s+/),
+            JAVA_IDENT_RE,
+            ARRAY_BRACKETS_OPTIONAL_RE,
+            /\s*/,
             /=(?!=)/
           ],
           className: {
             1: "type",
             3: "variable",
-            5: "operator"
+            6: "operator"
           }
         },
         {
@@ -26424,18 +28092,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           ]
         },
         {
-          // Expression keywords prevent 'keyword Name(...)' from being
-          // recognized as a function definition
-          beginKeywords: 'new throw return else',
-          relevance: 0
-        },
-        {
           begin: [
-            '(?:' + GENERIC_IDENT_RE + '\\s+)',
-            hljs.UNDERSCORE_IDENT_RE,
+            JAVA_IDENT_RE,
+            regex.concat(TYPE_ARGS_OPTIONAL_RE, ARRAY_BRACKETS_OPTIONAL_RE, /\s+/),
+            JAVA_IDENT_RE,
             /\s*(?=\()/
           ],
-          className: { 2: "title.function" },
+          className: {
+            1: "type",
+            3: "title.function"
+          },
           keywords: KEYWORDS,
           contains: [
             {
@@ -26467,12 +28133,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('java', hljsGrammar);
-  })();/*! `javascript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `javascript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
   const IDENT_RE = '[A-Za-z$_][0-9A-Za-z$_]*';
+
   const KEYWORDS = [
     "as", // for exports
     "in",
@@ -26623,6 +28290,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     "localStorage",
     "sessionStorage",
     "module",
+    "self",
     "global" // Node.js
   ];
 
@@ -26680,7 +28348,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           nextChar === "<" ||
           // the , gives away that this is not HTML
           // `<T, A extends keyof T, V>`
-          nextChar === ","
+          nextChar === "," ||
+          // the [ gives away that this is a type assertion, not HTML
+          // `<string[]>`
+          nextChar === "["
           ) {
           response.ignoreMatch();
           return;
@@ -26860,6 +28531,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         hljs.C_LINE_COMMENT_MODE
       ]
     };
+    const VALUE_START_RE = '(' + hljs.RE_STARTERS_RE + '|\\b(case|return|throw)\\b)\\s*';
     const SUBST_INTERNALS = [
       hljs.APOS_STRING_MODE,
       hljs.QUOTE_STRING_MODE,
@@ -26882,7 +28554,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         end: /\}/,
         keywords: KEYWORDS$1,
         contains: [
-          "self"
+          "self",
+          COMMENT,
+          { match: /\+\+|--/, skip: true }, // a slash after a postfix operator is division
+          { // A regexp in value position can itself contain // or /*.
+            begin: regex.concat(VALUE_START_RE, /(?=\/)/),
+            end: /(?=\S)/,
+            keywords: 'return throw case',
+            contains: [COMMENT, hljs.inherit(hljs.REGEXP_MODE, { endsParent: true })]
+          }
         ].concat(SUBST_INTERNALS)
       });
     const SUBST_AND_COMMENTS = [].concat(COMMENT, SUBST.contains);
@@ -26949,8 +28629,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       regex.either(
         // Hard coded exceptions
         /\bJSON/,
-        // Float32Array, OutT
-        /\b[A-Z][a-z]+([A-Z][a-z]*|\d)*/,
+        // Float32Array, OutT, Si18n
+        /\b[A-Z][a-z]+([A-Z][a-z]*|\d[a-z]+|\d)*/,
         // CSSFactory, CSSFactoryT
         /\b[A-Z]{2,}([A-Z][a-z]+|\d)+([A-Z][a-z]*)*/,
         // FPs, FPsT
@@ -26960,7 +28640,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         // BLAH
         // this will be flagged as a UPPER_CASE_CONSTANT instead
       ),
-      className: "title.class",
+      scope: "title.class",
       keywords: {
         _: [
           // se we still get relevance credit for JS library classes
@@ -26972,9 +28652,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const USE_STRICT = {
       label: "use_strict",
-      className: 'meta',
+      scope: 'meta',
       relevance: 10,
-      begin: /^\s*['"]use (strict|asm)['"]/
+      // whitespace on the directive's own line only, never across a line break (#4582)
+      match: /^[^\S\r\n\u2028\u2029]*['"]use (strict|asm)['"]/
     };
 
     const FUNCTION_DEFINITION = {
@@ -27020,7 +28701,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         noneOf([
           ...BUILT_IN_GLOBALS,
           "super",
-          "import"
+          "import",
+          "await",
         ].map(x => `${x}\\s*\\(`)),
         IDENT_RE$1, regex.lookahead(/\s*\(/)),
       className: "title.function",
@@ -27088,8 +28770,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       aliases: ['js', 'jsx', 'mjs', 'cjs'],
       keywords: KEYWORDS$1,
       // this will be extended by TypeScript
-      exports: { PARAMS_CONTAINS, CLASS_REFERENCE },
-      illegal: /#(?![$_A-z])/,
+      exports: { PARAMS_CONTAINS, CLASS_REFERENCE, TEMPLATE_STRING },
+      illegal: /#(?![$_A-Za-z])/,
       contains: [
         hljs.SHEBANG({
           label: "shebang",
@@ -27115,7 +28797,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         },
         FUNCTION_VARIABLE,
         { // "value" container
-          begin: '(' + hljs.RE_STARTERS_RE + '|\\b(case|return|throw)\\b)\\s*',
+          begin: VALUE_START_RE,
           keywords: 'return throw case',
           relevance: 0,
           contains: [
@@ -27245,7 +28927,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('javascript', hljsGrammar);
-  })();/*! `jboss-cli` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `jboss-cli` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -27317,23 +28999,31 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('jboss-cli', hljsGrammar);
-  })();/*! `json` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `json` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
+  const EXTENDED_NUMBER_RE = '([-+]?)(\\b0[xX][a-fA-F0-9]+|(\\b\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?)|NaN|[-+]?Infinity'; // 0x..., 0..., decimal, float
+
+  const EXTENDED_NUMBER_MODE = {
+    scope: 'number',
+    match: EXTENDED_NUMBER_RE,
+    relevance: 0
+  };
+
   /*
   Language: JSON
   Description: JSON (JavaScript Object Notation) is a lightweight data-interchange format.
-  Author: Ivan Sagalaev <maniac@softwaremaniacs.org>
-  Website: http://www.json.org
+  Websites: http://www.json.org, https://www.json5.org
   Category: common, protocols, web
   */
+
 
   function json(hljs) {
     const ATTRIBUTE = {
       className: 'attr',
-      begin: /"(\\.|[^\\"\r\n])*"(?=\s*:)/,
+      begin: /(("(\\.|[^\\"\r\n])*")|('(\\.|[^\\'\r\n])*'))(?=\s*:)/,
       relevance: 1.01
     };
     const PUNCTUATION = {
@@ -27358,16 +29048,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     return {
       name: 'JSON',
-      aliases: ['jsonc'],
+      aliases: ['jsonc', 'json5'],
       keywords:{
         literal: LITERALS,
       },
       contains: [
         ATTRIBUTE,
         PUNCTUATION,
+        hljs.APOS_STRING_MODE,
         hljs.QUOTE_STRING_MODE,
         LITERALS_MODE,
-        hljs.C_NUMBER_MODE,
+        EXTENDED_NUMBER_MODE,
         hljs.C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE
       ],
@@ -27380,7 +29071,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('json', hljsGrammar);
-  })();/*! `julia` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `julia` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -27831,7 +29522,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('julia', hljsGrammar);
-  })();/*! `julia-repl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `julia-repl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -27891,45 +29582,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('julia-repl', hljsGrammar);
-  })();/*! `kotlin` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `kotlin` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
-
-  // https://docs.oracle.com/javase/specs/jls/se15/html/jls-3.html#jls-3.10
-  var decimalDigits = '[0-9](_*[0-9])*';
-  var frac = `\\.(${decimalDigits})`;
-  var hexDigits = '[0-9a-fA-F](_*[0-9a-fA-F])*';
-  var NUMERIC = {
-    className: 'number',
-    variants: [
-      // DecimalFloatingPointLiteral
-      // including ExponentPart
-      { begin: `(\\b(${decimalDigits})((${frac})|\\.)?|(${frac}))` +
-        `[eE][+-]?(${decimalDigits})[fFdD]?\\b` },
-      // excluding ExponentPart
-      { begin: `\\b(${decimalDigits})((${frac})[fFdD]?\\b|\\.([fFdD]\\b)?)` },
-      { begin: `(${frac})[fFdD]?\\b` },
-      { begin: `\\b(${decimalDigits})[fFdD]\\b` },
-
-      // HexadecimalFloatingPointLiteral
-      { begin: `\\b0[xX]((${hexDigits})\\.?|(${hexDigits})?\\.(${hexDigits}))` +
-        `[pP][+-]?(${decimalDigits})[fFdD]?\\b` },
-
-      // DecimalIntegerLiteral
-      { begin: '\\b(0|[1-9](_*[0-9])*)[lL]?\\b' },
-
-      // HexIntegerLiteral
-      { begin: `\\b0[xX](${hexDigits})[lL]?\\b` },
-
-      // OctalIntegerLiteral
-      { begin: '\\b0(_*[0-7])*[lL]?\\b' },
-
-      // BinaryIntegerLiteral
-      { begin: '\\b0[bB][01](_*[01])*[lL]?\\b' },
-    ],
-    relevance: 0
-  };
 
   /*
    Language: Kotlin
@@ -27938,7 +29594,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
    Website: https://kotlinlang.org
    Category: common
    */
-
 
   function kotlin(hljs) {
     const KEYWORDS = {
@@ -28032,10 +29687,30 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       ]
     };
 
-    // https://kotlinlang.org/docs/reference/whatsnew11.html#underscores-in-numeric-literals
-    // According to the doc above, the number mode of kotlin is the same as java 8,
-    // so the code below is copied from java.js
-    const KOTLIN_NUMBER_MODE = NUMERIC;
+    const decimalDigits = '[0-9](_*[0-9])*';
+    const fractional = `\\.(${decimalDigits})`;
+    const KOTLIN_NUMBER_MODE = {
+      scope: 'number',
+      variants: [
+        // DecimalFloatingPointLiteral
+        // including ExponentPart
+        { match: `(\\b(${decimalDigits})((${fractional})|\\.)?|(${fractional}))` +
+          `[eE][+-]?(${decimalDigits})[fF]?\\b` },
+        // excluding ExponentPart
+        { match: `\\b(${decimalDigits})((${fractional})[fF]?\\b|\\.([fF]\\b)?)` },
+        { match: `(${fractional})[fF]?\\b` },
+        { match: `\\b(${decimalDigits})[fF]\\b` },
+
+        // DecimalIntegerLiteral
+        { match: /\b(0|[1-9](_*[0-9])*)[uU]?L?\b/ },
+
+        // HexIntegerLiteral
+        { match: /\b0[xX]([0-9a-fA-F](_*[0-9a-fA-F])*)[uU]?L?\b/ },
+
+        // BinaryIntegerLiteral
+        { match: /\b0[bB][01](_*[01])*[uU]?L?\b/ },
+      ],
+    };
     const KOTLIN_NESTED_COMMENT = hljs.COMMENT(
       '/\\*', '\\*/',
       { contains: [ hljs.C_BLOCK_COMMENT_MODE ] }
@@ -28059,7 +29734,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       name: 'Kotlin',
       aliases: [
         'kt',
-        'kts'
+        'kts',
+        'ktm',
+        'ktx'
       ],
       keywords: KEYWORDS,
       contains: [
@@ -28186,7 +29863,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('kotlin', hljsGrammar);
-  })();/*! `lasso` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `lasso` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -28366,7 +30043,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('lasso', hljsGrammar);
-  })();/*! `latex` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `latex` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -28653,7 +30330,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('latex', hljsGrammar);
-  })();/*! `ldif` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ldif` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -28693,7 +30370,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ldif', hljsGrammar);
-  })();/*! `leaf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `leaf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -28706,6 +30383,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   */
 
   function leaf(hljs) {
+    const regex = hljs.regex;
     const IDENT = /([A-Za-z_][A-Za-z_0-9]*)?/;
     const LITERALS = [
       'true',
@@ -28726,7 +30404,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         },
         {
           scope: 'keyword',
-          match: LITERALS.join("|"),
+          match: `\\b${regex.either(...LITERALS)}\\b`,
         },
         {
           scope: 'variable',
@@ -28799,12 +30477,68 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('leaf', hljsGrammar);
-  })();/*! `less` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `less` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
+  /**
+   * A CSS escape sequence: a backslash followed either by up to six hex digits
+   * (with an optional single trailing space) or by any one character that is not
+   * a hex digit. Newlines cannot be escaped.
+   *
+   * The hex branches are kept disjoint so the sequence cannot be split more than
+   * one way, which would let the surrounding quantifier backtrack exponentially.
+   * A run of six digits is only taken when a seventh follows, since a hex escape
+   * stops after six; every shorter run has to reach a non-hex character.
+   *
+   * https://www.w3.org/TR/css-syntax-3/#escaping
+   */
+  const ESCAPE_RE = '\\\\(?:'
+    // The first six hex digits of a longer run; the seventh belongs to the name.
+    + '[\\da-fA-F]{6}(?=[\\da-fA-F])'
+    // A complete run of one to six hex digits, optionally followed by one space.
+    + '|[\\da-fA-F]{1,6}(?![\\da-fA-F]) ?'
+    // A non-hex escape such as \:; CR and LF cannot follow the backslash.
+    + '|[^\\da-fA-F\\r\\n]'
+    + ')';
+
+  /**
+   * Builds a selector name pattern that also accepts CSS escape sequences, so
+   * that names such as `.dark\\:hover\\:bg-sky-500` are matched in one piece
+   * instead of breaking apart at the backslash.
+   *
+   * @param {string} first character class the name may begin with
+   * @param {string} rest character class the remaining characters may use
+   */
+  const SELECTOR_IDENT_RE = (first, rest) =>
+    '(?:' + first + '|' + ESCAPE_RE + ')(?:' + rest + '|' + ESCAPE_RE + ')*';
+
+  // Longest first. A shorter alternative wins if it is listed earlier (`s` before `svmin`).
+  const CSS_LENGTH_UNITS = [
+    'svmin', 'svmax',
+    'lvmin', 'lvmax',
+    'dvmin', 'dvmax',
+    'cqmin', 'cqmax',
+    'vmin', 'vmax',
+    'dpcm', 'dppx',
+    'grad', 'turn',
+    'svw', 'svh', 'svi', 'svb',
+    'lvw', 'lvh', 'lvi', 'lvb',
+    'dvw', 'dvh', 'dvi', 'dvb',
+    'cqw', 'cqh', 'cqi', 'cqb',
+    'rem', 'dpi', 'kHz',
+    'deg', 'rad',
+    'em', 'ex', 'ch',
+    'vw', 'vh', 'vi', 'vb',
+    'cm', 'mm', 'in', 'pt', 'pc', 'px',
+    'Hz', 'ms',
+    '%', 's'
+  ];
+
   const MODES = (hljs) => {
+    const regex = hljs.regex;
+
     return {
       IMPORTANT: {
         scope: 'meta',
@@ -28815,9 +30549,37 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         scope: 'number',
         begin: /#(([0-9a-fA-F]{3,4})|(([0-9a-fA-F]{2}){3,4}))\b/
       },
+      UNICODE_RANGE: {
+        scope: 'number',
+        begin: /\b[Uu]\+[0-9A-Fa-f][0-9A-Fa-f?]{0,5}(-[0-9A-Fa-f][0-9A-Fa-f]{0,5})?/
+      },
       FUNCTION_DISPATCH: {
         className: "built_in",
         begin: /[\w-]+(?=\()/
+      },
+      // url() and Less data-uri() take a quoted string or an unquoted URL token.
+      // The name is scoped here so it is not eaten before FUNCTION_DISPATCH, and
+      // the opening parenthesis is consumed but not scoped. Quoted arguments stay
+      // real strings, including data-uri's two-string form. An unquoted token may
+      // contain commas (data URLs). A comma does not start a token, so it stays
+      // plain between data-uri's quoted arguments. The mode also ends at a newline
+      // so a missing ')' cannot consume the next rule.
+      URL_FUNCTION: {
+        begin: [/\b(?:url|data-uri)\b/, /\(/],
+        beginScope: { 1: 'built_in' },
+        end: /\)|\n/,
+        // A missing ')' must not scan into the next rule for a later parenthesis.
+        endsWithParent: true,
+        contains: [
+          hljs.APOS_STRING_MODE,
+          hljs.QUOTE_STRING_MODE,
+          {
+            scope: 'string',
+            // Do not start on a brace; that belongs to the surrounding rule.
+            begin: /[^)\s,'"{}]/,
+            end: /(?=[)\s'"{}])/
+          }
+        ]
       },
       ATTRIBUTE_SELECTOR_MODE: {
         scope: 'selector-attr',
@@ -28831,20 +30593,35 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       },
       CSS_NUMBER_MODE: {
         scope: 'number',
-        begin: hljs.NUMBER_RE + '(' +
-          '%|em|ex|ch|rem' +
-          '|vw|vh|vmin|vmax' +
-          '|cm|mm|in|pt|pc|px' +
-          '|deg|grad|rad|turn' +
-          '|s|ms' +
-          '|Hz|kHz' +
-          '|dpi|dpcm|dppx' +
-          ')?',
+        begin: regex.concat(
+          hljs.NUMBER_RE,
+          regex.optional(regex.either(...CSS_LENGTH_UNITS))
+        )
+      },
+      // Consume identifiers before CSS_NUMBER_MODE can split a digit after '-'.
+      // preserve-3d / --gray-500 start at a letter; --3d starts at '--', before
+      // the number rule can match the digit. Forward scan only: no lookbehind
+      // (v11) and no callback. relevance 0 so idents do not affect autodetection.
+      CSS_IDENTIFIER: {
+        match: /[a-zA-Z_][a-zA-Z0-9_-]*|--[0-9][a-zA-Z0-9_-]*/,
         relevance: 0
       },
       CSS_VARIABLE: {
-        className: "attr",
-        begin: /--[A-Za-z_][A-Za-z0-9_-]*/
+        // A dashed identifier can start with another hyphen or a digit after '--'.
+        scope: "attr",
+        match: /--[A-Za-z0-9_-]+/
+      },
+      // `from` / `to` keyframe selectors (scoped like CSS does it). Only a whole
+      // word whose next token is `{`, `,`, end of line, or the start of a
+      // comment. Comment rules already in the grammar consume the comment; do
+      // not lex it here. Leave `to right`, `@for $i from 1 through 3`, and
+      // `&-leave-to {}` alone.
+      KEYFRAME_POSITION: {
+        match: [
+          /(?:^|[\s,{}])/,
+          /(?:from|to)(?=\s*(?:\/\*|\/\/|[{,]|$))/
+        ],
+        scope: { 2: "selector-tag" }
       }
     };
   };
@@ -28973,10 +30750,78 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'clipPath'
   ];
 
+  const FONT_FEATURE_AT_RULES = [
+    'annotation',
+    'character-variant',
+    'font-feature-values',
+    'ornaments',
+    'styleset',
+    'stylistic',
+    'swash'
+  ];
+
+  // Keep font names and comments in the header rather than treating them as selectors.
+  const FONT_FEATURE_AT_RULE = (hljs, { lineBounded = false } = {}) => ({
+    begin: hljs.regex.either(
+      /@font-feature-values(?=["'])/,
+      hljs.regex.concat(
+        /@/,
+        '(?:' + FONT_FEATURE_AT_RULES.join('|') + ')',
+        /(?!\s*[:(])(?=[\s{]|\/\*|$)/
+      )
+    ),
+    beginScope: 'keyword',
+    // Only Stylus uses the newline itself to end an indented header.
+    end: lineBounded ? /(?=[{;}\r\n]|$)/ : /(?=[{;}])/,
+    contains: [
+      hljs.QUOTE_STRING_MODE,
+      hljs.APOS_STRING_MODE,
+      hljs.C_BLOCK_COMMENT_MODE,
+      hljs.C_LINE_COMMENT_MODE
+    ]
+  });
+
   const TAGS = [
     ...HTML_TAGS,
     ...SVG_TAGS,
   ];
+
+  // Root and limit selectors live in the @scope prelude, not in a declaration.
+  const SCOPE_AT_RULE = (hljs, modes, {
+    lineComments = false,
+    selectorInterpolation
+  } = {}) => {
+    const regex = hljs.regex;
+    const comments = lineComments
+      ? [ hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE ]
+      : [ hljs.C_BLOCK_COMMENT_MODE ];
+    const ident = SELECTOR_IDENT_RE('[a-zA-Z_-]', '[a-zA-Z0-9_-]');
+    const id = SELECTOR_IDENT_RE('[a-zA-Z0-9_-]', '[a-zA-Z0-9_-]');
+    const selectorGroup = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [
+        ...comments,
+        modes.ATTRIBUTE_SELECTOR_MODE,
+        ...(selectorInterpolation ? [selectorInterpolation] : []),
+        { match: regex.concat(/\./, ident), scope: 'selector-class' },
+        { match: regex.concat(/#/, id), scope: 'selector-id' },
+        {
+          match: regex.concat(/::?/, '(?:' + PSEUDO_SELECTORS.join('|') + ')', /(?![\w-])/),
+          scope: 'selector-pseudo'
+        },
+        'self'
+      ]
+    };
+    return {
+      // Less may use this name for a variable, a ruleset call, or a map lookup.
+      begin: /@scope(?!\s*(?::|\[|\(\s*\)))(?=[\s({]|\/\*|$)/,
+      beginScope: 'keyword',
+      end: /(?=[{};])/,
+      keywords: { $pattern: /[a-z-]+/, keyword: 'to' },
+      contains: [ ...comments, selectorGroup ]
+    };
+  };
 
   // Sorting, then reversing makes sure longer attributes/elements like
   // `font-weight` are matched fully instead of getting false positives on say `font`
@@ -28992,6 +30837,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'device-height',
     'device-width',
     'display-mode',
+    'dynamic-range',
     'forced-colors',
     'grid',
     'height',
@@ -29004,12 +30850,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer',
     'prefers-color-scheme',
     'prefers-contrast',
+    'prefers-reduced-data',
     'prefers-reduced-motion',
     'prefers-reduced-transparency',
     'resolution',
     'scan',
     'scripting',
     'update',
+    'video-dynamic-range',
     'width',
     // TODO: find a better solution?
     'min-width',
@@ -29081,8 +30929,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'where' // where()
   ].sort().reverse();
 
+  const DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS = [
+    'checkmark',
+    'details-content',
+    'file-selector-button',
+    'picker',
+    'picker-icon'
+  ];
+
   // https://developer.mozilla.org/en-US/docs/Web/CSS/Pseudo-elements
   const PSEUDO_ELEMENTS = [
+    ...DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS,
     'after',
     'backdrop',
     'before',
@@ -29091,12 +30948,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'first-letter',
     'first-line',
     'grammar-error',
+    'highlight',
     'marker',
     'part',
     'placeholder',
+    'search-text',
     'selection',
     'slotted',
-    'spelling-error'
+    'spelling-error',
+    'target-text',
+    'view-transition',
+    'view-transition-group',
+    'view-transition-group-children',
+    'view-transition-image-pair',
+    'view-transition-old',
+    'view-transition-new',
   ].sort().reverse();
 
   const ATTRIBUTES = [
@@ -29107,6 +30973,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'alignment-baseline',
     'all',
     'anchor-name',
+    'anchor-scope',
     'animation',
     'animation-composition',
     'animation-delay',
@@ -29248,6 +31115,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'container-type',
     'content',
     'content-visibility',
+    'corner-bottom-left-shape',
+    'corner-bottom-right-shape',
+    'corner-shape',
+    'corner-top-left-shape',
+    'corner-top-right-shape',
     'counter-increment',
     'counter-reset',
     'counter-set',
@@ -29474,6 +31346,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer-events',
     'position',
     'position-anchor',
+    'position-area',
+    'position-try',
+    'position-try-fallbacks',
+    'position-try-order',
     'position-visibility',
     'print-color-adjust',
     'quotes',
@@ -29583,6 +31459,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'transition-timing-function',
     'translate',
     'unicode-bidi',
+    'unicode-range',
     'user-modify',
     'user-select',
     'vector-effect',
@@ -29591,7 +31468,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'view-timeline-axis',
     'view-timeline-inset',
     'view-timeline-name',
+    'view-transition-class',
+    'view-transition-group',
     'view-transition-name',
+    'view-transition-scope',
     'visibility',
     'voice-balance',
     'voice-duration',
@@ -29616,6 +31496,53 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'zoom'
   ].sort().reverse();
 
+  const COUNTER_STYLE_DESCRIPTORS = [
+    'additive-symbols', 'fallback', 'negative', 'pad', 'prefix',
+    'range', 'speak-as', 'suffix', 'symbols', 'system'
+  ];
+
+  const COUNTER_STYLE_AT_RULE = (hljs, modes, { lineComments = false } = {}) => {
+    const regex = hljs.regex;
+    const comments = lineComments
+      ? [ hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE ]
+      : [ hljs.C_BLOCK_COMMENT_MODE ];
+    const trivia = /(?:[\t\n\f\r ]|\/\*(?:[^*]|\*(?!\/))*\*\/)/;
+    const ident = SELECTOR_IDENT_RE('[a-zA-Z_\\u0080-\\uffff-]', '[a-zA-Z0-9_\\u0080-\\uffff-]');
+    const values = [
+      ...comments,
+      hljs.QUOTE_STRING_MODE,
+      hljs.APOS_STRING_MODE,
+      modes.CSS_NUMBER_MODE,
+      modes.FUNCTION_DISPATCH
+    ];
+    const parameters = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [ ...values, 'self' ]
+    };
+    return {
+      begin: regex.concat(
+        /@counter-style/,
+        regex.lookahead(regex.concat(trivia, '+', ident, trivia, '*', /\{/))
+      ),
+      beginScope: 'keyword',
+      end: /\}/,
+      contains: [
+        ...comments,
+        {
+          begin: [
+            /(?:^|[\s;{])/,
+            regex.either(...COUNTER_STYLE_DESCRIPTORS),
+            regex.lookahead(regex.concat(trivia, '*', /:/))
+          ],
+          beginScope: { 2: 'attribute' },
+          end: /(?=[;}])/,
+          contains: [ ...values, parameters ]
+        }
+      ]
+    };
+  };
+
   // some grammars use them all as a single group
   const PSEUDO_SELECTORS = PSEUDO_CLASSES.concat(PSEUDO_ELEMENTS).sort().reverse();
 
@@ -29636,6 +31563,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const AT_MODIFIERS = "and or not only";
     const IDENT_RE = '[\\w-]+'; // yes, Less identifiers may begin with a digit
     const INTERP_IDENT_RE = '(' + IDENT_RE + '|@\\{' + IDENT_RE + '\\})';
+    // as INTERP_IDENT_RE, but class and id names may also carry CSS escapes
+    const INTERP_SELECTOR_RE = '(' + SELECTOR_IDENT_RE('[\\w-]', '[\\w-]')
+      + '|@\\{' + IDENT_RE + '\\})';
 
     /* Generic Modes */
 
@@ -29679,14 +31609,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       STRING_MODE("'"),
       STRING_MODE('"'),
       modes.CSS_NUMBER_MODE, // fixme: it does not include dot for numbers like .5em :(
-      {
-        begin: '(url|data-uri)\\(',
-        starts: {
-          className: 'string',
-          end: '[\\)\\n]',
-          excludeEnd: true
-        }
-      },
+      modes.URL_FUNCTION,
+      modes.UNICODE_RANGE,
       modes.HEXCOLOR,
       PARENS_MODE,
       IDENT_MODE('variable', '@@?' + IDENT_RE, 10),
@@ -29704,7 +31628,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       modes.FUNCTION_DISPATCH
     );
 
-    const VALUE_WITH_RULESETS = VALUE_MODES.concat({
+    // Registered property descriptors are not ordinary Less rule names.
+    RULES.push({
+      begin: /@property(?=\s+--)/,
+      beginScope: 'keyword',
+      end: /\}/,
+      contains: VALUE_MODES
+    });
+
+    // variable values and mixin call args (not @media): let identifiers win
+    // over the number mode, e.g. the `preserve-3d` in `@x: preserve-3d;`
+    const VALUE_WITH_RULESETS = VALUE_MODES.concat(modes.CSS_IDENTIFIER, {
       begin: /\{/,
       end: /\}/,
       contains: RULES
@@ -29716,15 +31650,47 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       contains: [ { beginKeywords: 'and not' } ].concat(VALUE_MODES) // using this form to override VALUE’s 'function' match
     };
 
+    RULES.push(SCOPE_AT_RULE(hljs, modes, {
+      lineComments: true,
+      selectorInterpolation: {
+        match: '@\\{' + IDENT_RE + '\\}',
+        scope: 'variable'
+      }
+    }));
+
+    // Property values open PARENS_MODE for function args. That mode is shared
+    // with @media via VALUE_MODES, so use a separate paren mode here and do not
+    // add CSS_IDENTIFIER to media, selectors, or other VALUE_MODES consumers.
+    const PROPERTY_VALUE_PARENS = {
+      begin: /\(/,
+      end: /\)/,
+      keywords: AT_KEYWORDS,
+      relevance: 0
+    };
+    const PROPERTY_VALUE_MODES = VALUE_MODES.map((mode) =>
+      mode === PARENS_MODE ? PROPERTY_VALUE_PARENS : mode
+    );
+    PROPERTY_VALUE_MODES.push(modes.CSS_IDENTIFIER);
+    PROPERTY_VALUE_PARENS.contains = PROPERTY_VALUE_MODES;
+
+    RULES.push(COUNTER_STYLE_AT_RULE(hljs, modes, { lineComments: true }));
+
     /* Rule-Level Modes */
 
     const RULE_MODE = {
       begin: INTERP_IDENT_RE + '\\s*:',
       returnBegin: true,
       end: /[;}]/,
-      relevance: 0,
       contains: [
         { begin: /-(webkit|moz|ms|o)-/ },
+        {
+          scope: 'attr',
+          begin: hljs.regex.concat(modes.CSS_VARIABLE.match, /(?=\s*:)/),
+          starts: {
+            endsWithParent: true,
+            contains: PROPERTY_VALUE_MODES
+          }
+        },
         modes.CSS_VARIABLE,
         {
           className: 'attribute',
@@ -29734,7 +31700,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             endsWithParent: true,
             illegal: '[<=$]',
             relevance: 0,
-            contains: VALUE_MODES
+            contains: PROPERTY_VALUE_MODES
           }
         }
       ]
@@ -29742,7 +31708,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const AT_RULE_MODE = {
       className: 'keyword',
-      begin: '@(import|media|charset|font-face|(-[a-z]+-)?keyframes|supports|document|namespace|page|viewport|host)\\b',
+      // Match @layer directives, excluding Less variable declarations
+      // (@layer: ...) and detached ruleset calls (@layer()).
+      begin: '@(import|media|charset|font-face|(-[a-z]+-)?keyframes|supports|document|namespace|page|viewport|host|layer(?!\\s*[:(])(?=[\\s;{]|/\\*|$))\\b',
       starts: {
         end: '[;{}]',
         keywords: AT_KEYWORDS,
@@ -29797,15 +31765,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         MIXIN_GUARD_MODE,
         IDENT_MODE('keyword', 'all\\b'),
         IDENT_MODE('variable', '@\\{' + IDENT_RE + '\\}'), // otherwise it’s identified as tag
-        
+
         {
           begin: '\\b(' + TAGS.join('|') + ')\\b',
           className: 'selector-tag'
         },
         modes.CSS_NUMBER_MODE,
         IDENT_MODE('selector-tag', INTERP_IDENT_RE, 0),
-        IDENT_MODE('selector-id', '#' + INTERP_IDENT_RE),
-        IDENT_MODE('selector-class', '\\.' + INTERP_IDENT_RE, 0),
+        IDENT_MODE('selector-id', '#' + INTERP_SELECTOR_RE),
+        IDENT_MODE('selector-class', '\\.' + INTERP_SELECTOR_RE, 0),
         IDENT_MODE('selector-tag', '&', 0),
         modes.ATTRIBUTE_SELECTOR_MODE,
         {
@@ -29837,6 +31805,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       hljs.C_LINE_COMMENT_MODE,
       hljs.C_BLOCK_COMMENT_MODE,
       AT_RULE_MODE,
+      FONT_FEATURE_AT_RULE(hljs),
       VAR_RULE_MODE,
       PSEUDO_SELECTOR_MODE,
       RULE_MODE,
@@ -29858,7 +31827,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('less', hljsGrammar);
-  })();/*! `lisp` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `lisp` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -29900,8 +31869,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       { relevance: 0 }
     );
     const VARIABLE = {
-      begin: '\\*',
-      end: '\\*'
+      scope: 'variable',
+      match: /\*[^\s()*]+\*/
     };
     const KEYWORD = {
       className: 'symbol',
@@ -30006,7 +31975,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('lisp', hljsGrammar);
-  })();/*! `livecodeserver` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `livecodeserver` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -30188,7 +32157,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('livecodeserver', hljsGrammar);
-  })();/*! `livescript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `livescript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -30401,6 +32370,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       built_in: BUILT_INS.concat(LIVESCRIPT_BUILT_INS)
     };
     const JS_IDENT_RE = '[A-Za-z$_](?:-[0-9A-Za-z$_]|[0-9A-Za-z$_])*';
+    const BOUNDED_IDENT_RE = '(?:\\b[A-Za-z_]|\\$)(?:-[0-9A-Za-z$_]|[0-9A-Za-z$_]){0,63}';
+    // Quoted parens are string content, not nesting. Two call levels covers
+    // `(opts = defaults(config()))` without the old `\(.*\)` rescan.
+    // Exclude backslash from the plain class so only the escape branch consumes it.
+    const LS_STRING = '(?:"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\')';
+    const LS_ATOM = '(?:[^()\'"\\n]|' + LS_STRING + ')';
+    const parenGroup = (inner) => '\\((?:' + inner + ')*\\)';
+    const CALL1 = parenGroup(LS_ATOM);
+    const CALL2 = parenGroup(LS_ATOM + '|' + CALL1);
+    const PARAMS_RE = parenGroup(LS_ATOM + '|' + CALL2);
     const TITLE = hljs.inherit(hljs.TITLE_MODE, { begin: JS_IDENT_RE });
     const SUBST = {
       className: 'subst',
@@ -30477,7 +32456,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           {
             // regex can't start with space to parse x / 2 / 3 as two divisions
             // regex can't start with *, and it supports an "illegal" in the main mode
-            begin: /\/(?![ *])(\\.|[^\\\n])*?\/[gim]*(?=\W)/ }
+            // unrolled so the scan is a single deterministic pass (no backtracking);
+            // a [...] class is consumed as one unit so a / inside it (e.g. /[/a]/g)
+            // does not close the literal. We do not allow `[` inside a class (so /[[]/ is not
+            // highlighted); the class then stops at the next `[`, `]` or newline, so an
+            // unclosed `/[` run stays linear
+            begin: /\/(?![ *])(?:[^\\\/\[\n]|\\.|\[(?:[^\\\]\[\n]|\\.)*\])*?\/[gim]*(?=\W)/ }
         ]
       },
       { begin: '@' + JS_IDENT_RE },
@@ -30539,7 +32523,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         hljs.HASH_COMMENT_MODE,
         SYMBOLS, // relevance booster
         {
-          className: 'function',
+          scope: 'function',
           contains: [
             TITLE,
             PARAMS
@@ -30547,22 +32531,22 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           returnBegin: true,
           variants: [
             {
-              begin: '(' + JS_IDENT_RE + '\\s*(?:=|:=)\\s*)?(\\(.*\\)\\s*)?\\B->\\*?',
+              begin: '(' + BOUNDED_IDENT_RE + '\\s*(?:=|:=)\\s*)?(' + PARAMS_RE + '\\s*)?\\B->\\*?',
               end: '->\\*?'
             },
             {
-              begin: '(' + JS_IDENT_RE + '\\s*(?:=|:=)\\s*)?!?(\\(.*\\)\\s*)?\\B[-~]{1,2}>\\*?',
+              begin: '(' + BOUNDED_IDENT_RE + '\\s*(?:=|:=)\\s*)?!?(' + PARAMS_RE + '\\s*)?\\B[-~]{1,2}>\\*?',
               end: '[-~]{1,2}>\\*?'
             },
             {
-              begin: '(' + JS_IDENT_RE + '\\s*(?:=|:=)\\s*)?(\\(.*\\)\\s*)?\\B!?[-~]{1,2}>\\*?',
+              begin: '(' + BOUNDED_IDENT_RE + '\\s*(?:=|:=)\\s*)?(' + PARAMS_RE + '\\s*)?\\B!?[-~]{1,2}>\\*?',
               end: '!?[-~]{1,2}>\\*?'
             }
           ]
         },
         CLASS_DEFINITION,
         {
-          begin: JS_IDENT_RE + ':',
+          begin: BOUNDED_IDENT_RE + ':',
           end: ':',
           returnBegin: true,
           returnEnd: true,
@@ -30577,7 +32561,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('livescript', hljsGrammar);
-  })();/*! `llvm` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `llvm` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -30618,8 +32602,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       relevance: 0
     };
     const LABEL = {
-      className: 'symbol',
-      variants: [ { begin: /^\s*[a-z]+:/ }, // labels
+      scope: 'symbol',
+      variants: [ { begin: /^[ \t]*[a-z]+:/ }, // labels
       ],
       relevance: 0
     };
@@ -30695,6 +32679,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         // another language than an actual comment
         hljs.COMMENT(/;\s*$/, null, { relevance: 0 }),
         hljs.COMMENT(/;/, /$/),
+        hljs.C_BLOCK_COMMENT_MODE,
         {
           className: 'string',
           begin: /"/,
@@ -30721,7 +32706,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('llvm', hljsGrammar);
-  })();/*! `lsl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `lsl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -30806,7 +32791,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('lsl', hljsGrammar);
-  })();/*! `lua` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `lua` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -30844,7 +32829,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       keywords: {
         $pattern: hljs.UNDERSCORE_IDENT_RE,
         literal: "true false nil",
-        keyword: "and break do else elseif end for goto if in local not or repeat return then until while",
+        keyword: "and break do else elseif end for goto if in local global not or repeat return then until while",
         built_in:
           // Metatags and globals:
           '_G _ENV _VERSION __index __newindex __mode __call __metatable __tostring __len '
@@ -30896,7 +32881,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('lua', hljsGrammar);
-  })();/*! `makefile` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `makefile` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -30994,7 +32979,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('makefile', hljsGrammar);
-  })();/*! `markdown` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `markdown` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -31008,23 +32993,34 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   */
 
   function markdown(hljs) {
-    const regex = hljs.regex;
     const INLINE_HTML = {
       begin: /<\/?[A-Za-z_]/,
       end: '>',
       subLanguage: 'xml',
       relevance: 0
     };
-    const HORIZONTAL_RULE = {
-      begin: '^[-\\*]{3,}',
-      end: '$'
-    };
+    // https://spec.commonmark.org/0.31.2/#thematic-breaks
+    // three or more `-`, `*` or `_`, all the same character, optionally
+    // separated and followed by spaces or tabs, and nothing else on the line
+    const HORIZONTAL_RULE = { match: /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/ };
     const CODE = {
       className: 'code',
       variants: [
         // TODO: fix to allow these to work with sublanguage also
-        { begin: '(`{3,})[^`](.|\\n)*?\\1`*[ ]*' },
-        { begin: '(~{3,})[^~](.|\\n)*?\\1~*[ ]*' },
+        // Per CommonMark §4.5, a closing fence must be at least as long (>=) as
+        // the opening fence; shorter fences inside are content, longer ones close it.
+        {
+          begin: /(`{3,})(?=[^`])/,
+          end: /(`{3,})[ ]*/,
+          'on:begin': (m, resp) => { resp.data._beginLen = m[1].length; },
+          'on:end': (m, resp) => { if (m[1].length < resp.data._beginLen) resp.ignoreMatch(); }
+        },
+        {
+          begin: /(~{3,})(?=[^~])/,
+          end: /(~{3,})[ ]*/,
+          'on:begin': (m, resp) => { resp.data._beginLen = m[1].length; },
+          'on:end': (m, resp) => { if (m[1].length < resp.data._beginLen) resp.ignoreMatch(); }
+        },
         // needed to allow markdown as a sublanguage to work
         {
           begin: '```',
@@ -31074,40 +33070,79 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         }
       ]
     };
-    const URL_SCHEME = /[A-Za-z][A-Za-z0-9+.-]*/;
+    // The modes below consume the actual link. To decide whether to enter
+    // them, scan once per line for the last complete separator of each kind.
+    // Every earlier opening bracket can reuse those positions (#4631).
+    const scheme = /(?:(?:data|javascript|mailto):|[A-Za-z][A-Za-z0-9+.-]*:\/\/)/y;
+    function scanLinks(text, start) {
+      const last = {
+        reference: -1,
+        absolute: -1,
+        relative: -1,
+        any: -1
+      };
+      const pending = Object.assign({}, last);
+      let end = start;
+      for (; end < text.length && !/[\n\r\u2028\u2029]/.test(text[end]); end++) {
+        if (text[end] === ']') {
+          last.reference = pending.reference;
+          if (text[end + 1] === '[') pending.reference = end;
+          if (text[end + 1] !== '(') continue;
+          pending.any = end;
+          scheme.lastIndex = end + 2;
+          if (scheme.test(text)) pending.absolute = end;
+          if (/[./?&#]/.test(text[end + 2])) pending.relative = end;
+        } else if (text[end] === ')') {
+          last.any = pending.any;
+          last.absolute = pending.absolute;
+          last.relative = pending.relative;
+        }
+      }
+      return {
+        start,
+        end,
+        last
+      };
+    }
+
+    // Variants share mode data. Compiled modes outlive a highlight call, so
+    // positions are valid only for the same input and scanned line.
+    const linkData = {};
+    function linkVariant(kind, relevance) {
+      return {
+        data: linkData,
+        begin: /\[/,
+        relevance,
+        'on:begin': (match, response) => {
+          const { index } = match;
+          const { data } = response;
+          if (data.input !== match.input || index < data.line.start || index >= data.line.end) {
+            data.line = scanLinks(match.input, index);
+            data.input = match.input;
+          }
+          const { last } = data.line;
+          // Only the catch-all variant accepts empty text.
+          if (last[kind] < index + (kind === 'any' ? 1 : 2)) response.ignoreMatch();
+        }
+      };
+    }
+
+    // Keep the resumed matcher at this position when all variants decline.
+    const PLAIN_BRACKET = {
+      match: /\[/,
+      relevance: 0
+    };
     const LINK = {
       variants: [
-        // too much like nested array access in so many languages
-        // to have any real relevance
-        {
-          begin: /\[.+?\]\[.*?\]/,
-          relevance: 0
-        },
-        // popular internet URLs
-        {
-          begin: /\[.+?\]\(((data|javascript|mailto):|(?:http|ftp)s?:\/\/).*?\)/,
-          relevance: 2
-        },
-        {
-          begin: regex.concat(/\[.+?\]\(/, URL_SCHEME, /:\/\/.*?\)/),
-          relevance: 2
-        },
-        // relative urls
-        {
-          begin: /\[.+?\]\([./?&#].*?\)/,
-          relevance: 1
-        },
-        // whatever else, lower relevance (might not be a link at all)
-        {
-          begin: /\[.*?\]\(.*?\)/,
-          relevance: 0
-        }
+        linkVariant('reference', 0),
+        linkVariant('absolute', 2),
+        linkVariant('relative', 1),
+        linkVariant('any', 0)
       ],
       returnBegin: true,
       contains: [
-        {
-          // empty strings for alt or link text
-          match: /\[(?=\])/ },
+        // empty strings for alt or link text
+        { match: /\[(?=\])/ },
         {
           className: 'string',
           relevance: 0,
@@ -31174,7 +33209,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     let CONTAINABLE = [
       INLINE_HTML,
-      LINK
+      LINK,
+      PLAIN_BRACKET
     ];
 
     [
@@ -31218,7 +33254,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     };
 
     const ENTITY = {
-      //https://spec.commonmark.org/0.31.2/#entity-references
+      // https://spec.commonmark.org/0.31.2/#entity-references
       scope: 'literal',
       match: /&([a-zA-Z0-9]+|#[0-9]{1,7}|#[Xx][0-9a-fA-F]{1,6});/
     };
@@ -31234,13 +33270,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         HEADER,
         INLINE_HTML,
         LIST,
+        // must come before BOLD/ITALIC so that a `***` or `___` thematic break
+        // isn't mistaken for the start of bold text
+        HORIZONTAL_RULE,
         BOLD,
         ITALIC,
         BLOCKQUOTE,
         CODE,
-        HORIZONTAL_RULE,
         LINK,
         LINK_REFERENCE,
+        PLAIN_BRACKET,
         ENTITY
       ]
     };
@@ -31251,7 +33290,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('markdown', hljsGrammar);
-  })();/*! `mathematica` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `mathematica` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -38619,7 +40658,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('mathematica', hljsGrammar);
-  })();/*! `matlab` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `matlab` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -38735,7 +40774,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('matlab', hljsGrammar);
-  })();/*! `maxima` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `maxima` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -39158,7 +41197,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('maxima', hljsGrammar);
-  })();/*! `mel` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `mel` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -39402,7 +41441,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('mel', hljsGrammar);
-  })();/*! `mercury` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `mercury` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -39519,7 +41558,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('mercury', hljsGrammar);
-  })();/*! `mipsasm` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `mipsasm` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -39558,7 +41597,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       },
       contains: [
         {
-          className: 'keyword',
+          scope: 'keyword',
           begin: '\\b(' // mnemonics
               // 32-bit integer instructions
               + 'addi?u?|andi?|b(al)?|beql?|bgez(al)?l?|bgtzl?|blezl?|bltz(al)?l?|'
@@ -39579,8 +41618,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
               + 'break|cache|d?eret|[de]i|ehb|mfc0|mtc0|pause|prefx?|rdhwr|'
               + 'rdpgpr|sdbbp|ssnop|synci?|syscall|teqi?|tgei?u?|tlb(p|r|w[ir])|'
               + 'tlti?u?|tnei?|wait|wrpgpr'
-          + ')',
-          end: '\\s'
+          + ')'
+          // lookahead, so the span doesn't swallow the whitespace (or newline)
+          // that terminates the mnemonic
+          + '(?=\\s|$)',
         },
         // lines ending with ; or # aren't really comments, probably auto-detect fail
         hljs.COMMENT('[;#](?!\\s*$)', '$'),
@@ -39610,12 +41651,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           relevance: 0
         },
         {
-          className: 'symbol',
+          scope: 'symbol',
           variants: [
             { // GNU MIPS syntax
-              begin: '^\\s*[a-z_\\.\\$][a-z0-9_\\.\\$]+:' },
+              begin: /^[ \t]*[a-z_\.\$][a-z0-9_\.\$]+:/ },
             { // numbered local labels
-              begin: '^\\s*[0-9]+:' },
+              begin: /^[ \t]*[0-9]+:/ },
             { // number local label reference (backwards, forwards)
               begin: '[0-9]+[bf]' }
           ],
@@ -39632,7 +41673,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('mipsasm', hljsGrammar);
-  })();/*! `mizar` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `mizar` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -39668,7 +41709,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('mizar', hljsGrammar);
-  })();/*! `mojolicious` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `mojolicious` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -39713,7 +41754,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('mojolicious', hljsGrammar);
-  })();/*! `monkey` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `monkey` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -39906,7 +41947,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('monkey', hljsGrammar);
-  })();/*! `moonscript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `moonscript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -40056,7 +42097,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('moonscript', hljsGrammar);
-  })();/*! `n1ql` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `n1ql` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -40430,7 +42471,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('n1ql', hljsGrammar);
-  })();/*! `nestedtext` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `nestedtext` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -40522,7 +42563,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('nestedtext', hljsGrammar);
-  })();/*! `nginx` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `nginx` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -40684,7 +42725,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('nginx', hljsGrammar);
-  })();/*! `nim` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `nim` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -40880,7 +42921,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('nim', hljsGrammar);
-  })();/*! `nix` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `nix` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -41261,7 +43302,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('nix', hljsGrammar);
-  })();/*! `node-repl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `node-repl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -41303,7 +43344,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('node-repl', hljsGrammar);
-  })();/*! `nsis` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `nsis` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -41315,7 +43356,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   Website: https://nsis.sourceforge.io/Main_Page
   Category: scripting
   */
-
 
   function nsis(hljs) {
     const regex = hljs.regex;
@@ -41374,8 +43414,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "FILE_ATTRIBUTE_READONLY",
       "FILE_ATTRIBUTE_SYSTEM",
       "FILE_ATTRIBUTE_TEMPORARY",
+      "HKCC",
       "HKCR",
+      "HKCR32",
+      "HKCR64",
       "HKCU",
+      "HKCU32",
+      "HKCU64",
       "HKDD",
       "HKEY_CLASSES_ROOT",
       "HKEY_CURRENT_CONFIG",
@@ -41385,6 +43430,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "HKEY_PERFORMANCE_DATA",
       "HKEY_USERS",
       "HKLM",
+      "HKLM32",
+      "HKLM64",
       "HKPD",
       "HKU",
       "IDABORT",
@@ -41412,24 +43459,34 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "MB_TOPMOST",
       "MB_USERICON",
       "MB_YESNO",
-      "NORMAL",
+      "MB_YESNOCANCEL",
       "OFFLINE",
       "READONLY",
       "SHCTX",
       "SHELL_CONTEXT",
-      "SYSTEM|TEMPORARY",
+      "SW_HIDE",
+      "SW_SHOW",
+      "SW_SHOWMAXIMIZED",
+      "SW_SHOWMINIMIZED",
+      "SW_SHOWNORMAL",
     ];
 
     const COMPILER_FLAGS = [
       "addincludedir",
       "addplugindir",
       "appendfile",
+      "appendmemfile",
       "assert",
       "cd",
       "define",
       "delfile",
       "echo",
       "else",
+      "elseif",
+      "elseifdef",
+      "elseifmacrodef",
+      "elseifmacrondef",
+      "elseifndef",
       "endif",
       "error",
       "execute",
@@ -41445,8 +43502,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "insertmacro",
       "macro",
       "macroend",
+      "macroundef",
       "makensis",
       "packhdr",
+      "pragma",
       "searchparse",
       "searchreplace",
       "system",
@@ -41484,7 +43543,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const PARAMETERS = {
       // command parameters
       className: 'params',
-      begin: regex.either(...PARAM_NAMES)
+      begin: regex.concat(
+        regex.either(...PARAM_NAMES),
+        /\b/
+      )
     };
 
     const COMPILER = {
@@ -41492,7 +43554,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       className: 'keyword',
       begin: regex.concat(
         /!/,
-        regex.either(...COMPILER_FLAGS)
+        regex.either(...COMPILER_FLAGS),
+        /\b/
       )
     };
 
@@ -41554,6 +43617,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "CompletedText",
       "ComponentText",
       "CopyFiles",
+      "CPU",
       "CRCCheck",
       "CreateDirectory",
       "CreateFont",
@@ -41609,12 +43673,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "GetInstDirError",
       "GetKnownFolderPath",
       "GetLabelAddress",
+      "GetRegView",
+      "GetShellVarContext",
       "GetTempFileName",
       "GetWinVer",
       "Goto",
       "HideWindow",
       "Icon",
       "IfAbort",
+      "IfAltRegView",
       "IfErrors",
       "IfFileExists",
       "IfRebootFlag",
@@ -41652,7 +43719,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "LockWindow",
       "LogSet",
       "LogText",
+      "ManifestAppendCustomString",
+      "ManifestDisableWindowFiltering",
       "ManifestDPIAware",
+      "ManifestDPIAwareness",
+      "ManifestGdiScaling",
       "ManifestLongPathAware",
       "ManifestMaxVersionTested",
       "ManifestSupportedOS",
@@ -41672,6 +43743,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "Quit",
       "ReadEnvStr",
       "ReadINIStr",
+      "ReadMemory",
       "ReadRegDWORD",
       "ReadRegStr",
       "Reboot",
@@ -41697,6 +43769,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "SetCompress",
       "SetCompressor",
       "SetCompressorDictSize",
+      "SetCompressionLevel",
       "SetCtlColors",
       "SetCurInstType",
       "SetDatablockOptimize",
@@ -41725,7 +43798,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "StrCpy",
       "StrLen",
       "SubCaption",
+      "Target",
       "Unicode",
+      "UnsafeStrCpy",
       "UninstallButtonText",
       "UninstallCaption",
       "UninstallIcon",
@@ -41851,7 +43926,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         ),
         VARIABLE_DEFINITION,
         FUNCTION_DEFINITION,
-        { beginKeywords: 'Function PageEx Section SectionGroup FunctionEnd SectionEnd', },
+        { beginKeywords: 'Function PageEx Section SectionGroup FunctionEnd PageExEnd SectionEnd SectionGroupEnd', },
         STRING,
         COMPILER,
         DEFINES,
@@ -41859,7 +43934,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         LANGUAGES,
         PARAMETERS,
         PLUGINS,
-        hljs.NUMBER_MODE
+        hljs.C_NUMBER_MODE
       ]
     };
   }
@@ -41869,7 +43944,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('nsis', hljsGrammar);
-  })();/*! `objectivec` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `objectivec` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -42131,7 +44206,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('objectivec', hljsGrammar);
-  })();/*! `ocaml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ocaml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -42223,7 +44298,252 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ocaml', hljsGrammar);
-  })();/*! `openscad` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `odin` grammar compiled for Highlight.js 11.13.0 */
+  (function(){
+    var hljsGrammar = (function () {
+  'use strict';
+
+  /*
+  Language: Odin
+  Author: xoxorwr
+  Description: The Odin programming language
+  Website: https://odin-lang.org/
+  Category: system
+  */
+
+  /** @type LanguageFn */
+  function odin(hljs) {
+    const LITERALS = [
+      "true",
+      "false",
+      "nil"
+    ];
+
+    const BUILT_INS = [
+      "abs",
+      "align_of",
+      "append",
+      "append_elem",
+      "append_elems",
+      "append_string",
+      "assert",
+      "assign_at",
+      "assign_at_elems",
+      "cap",
+      "clamp",
+      "complex",
+      "conj",
+      "copy",
+      "copy_from_string",
+      "copy_slice",
+      "delete",
+      "delete_dynamic_array",
+      "delete_map",
+      "delete_slice",
+      "ensure",
+      "imag",
+      "inject_at",
+      "inject_at_elems",
+      "len",
+      "make",
+      "make_dynamic_array",
+      "make_map",
+      "make_slice",
+      "map_entry",
+      "map_insert",
+      "map_upsert",
+      "max",
+      "min",
+      "new",
+      "new_clone",
+      "offset_of",
+      "offset_of_by_string",
+      "offset_of_member",
+      "offset_of_selector",
+      "ordered_remove",
+      "panic",
+      "pop",
+      "pop_front",
+      "pop_front_safe",
+      "pop_safe",
+      "quaternion",
+      "raw_data",
+      "raw_soa_footer_dynamic_array",
+      "raw_soa_footer_slice",
+      "real",
+      "remove_range",
+      "reserve",
+      "reserve_map",
+      "resize_dynamic_array",
+      "shrink_map",
+      "size_of",
+      "soa_unzip",
+      "soa_zip",
+      "swizzle",
+      "type_info_of",
+      "type_of",
+      "typeid_of",
+      "unimplemented",
+      "unordered_remove"
+    ];
+
+    const TYPES = [
+      "Maybe",
+      "Objc_Block",
+      "any",
+      "b16",
+      "b32",
+      "b64",
+      "b8",
+      "bool",
+      "byte",
+      "complex128",
+      "complex32",
+      "complex64",
+      "cstring",
+      "f16",
+      "f16be",
+      "f16le",
+      "f32",
+      "f32be",
+      "f32le",
+      "f64",
+      "f64be",
+      "f64le",
+      "i128",
+      "i128be",
+      "i128le",
+      "i16",
+      "i16be",
+      "i16le",
+      "i32",
+      "i32be",
+      "i32le",
+      "i64",
+      "i64be",
+      "i64le",
+      "i8",
+      "int",
+      "matrix",
+      "quaternion128",
+      "quaternion256",
+      "quaternion64",
+      "rawptr",
+      "rune",
+      "string",
+      "typeid",
+      "u128",
+      "u128be",
+      "u128le",
+      "u16",
+      "u16be",
+      "u16le",
+      "u32",
+      "u32be",
+      "u32le",
+      "u64",
+      "u64be",
+      "u64le",
+      "u8",
+      "uint",
+      "uintptr"
+    ];
+
+    const KEYWORDS = [
+      "asm",
+      "auto_cast",
+      "break",
+      "case",
+      "cast",
+      "context",
+      "continue",
+      "defer",
+      "distinct",
+      "do",
+      "dynamic",
+      "else",
+      "enum",
+      "fallthrough",
+      "for",
+      "foreign",
+      "if",
+      "import",
+      "in",
+      "map",
+      "matrix",
+      "not_in",
+      "or_else",
+      "or_return",
+      "package",
+      "proc",
+      "return",
+      "struct",
+      "switch",
+      "transmute",
+      "type",
+      "union",
+      "using",
+      "when",
+      "where"
+    ];
+
+    return {
+      name: 'Odin',
+      aliases: [ 'odinlang' ],
+      keywords: {
+        keyword: KEYWORDS,
+        type: TYPES,
+        literal: LITERALS,
+        built_in: BUILT_INS
+      },
+      contains: [
+        hljs.C_LINE_COMMENT_MODE,
+        hljs.C_BLOCK_COMMENT_MODE,
+        {
+          scope: 'string',
+          variants: [
+            hljs.QUOTE_STRING_MODE,
+            {
+              begin: /`/,
+              end: /`/
+            }
+          ]
+        },
+        {
+          scope: 'string',
+          match: /'(?:\\(?:.|[0Uux][0-9A-Fa-f]{1,6})|[^\n\r'\\])'/
+        },
+        {
+          scope: 'number',
+          variants: [
+            { match: /\b0b[01_]+\b/ },
+            { match: /\b0o[0-7_]+\b/ },
+            { match: /\b0x[\dA-F_a-f]+\b/ },
+            { match: /\b\d+(?:\.\d*)?(?:[eE][+-]?\d+)?[ijk]?\b/ },
+            { match: /-\.\d(_?\d)*([eE][+-]?\d+)?i?/ }
+          ]
+        },
+        {
+          match: [
+            /\b[A-Za-z_]\w*/,
+            /\s*::\s*/,
+            /\bproc\b/
+          ],
+          scope: {
+            1: "title.function",
+            3: "keyword"
+          }
+        }
+      ]
+    };
+  }
+
+  return odin;
+
+})();
+
+    hljs.registerLanguage('odin', hljsGrammar);
+  })();/*! `openscad` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -42309,7 +44629,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('openscad', hljsGrammar);
-  })();/*! `oxygene` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `oxygene` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -42325,15 +44645,187 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   function oxygene(hljs) {
     const OXYGENE_KEYWORDS = {
       $pattern: /\.?\w+/,
-      keyword:
-        'abstract add and array as asc aspect assembly async begin break block by case class concat const copy constructor continue '
-        + 'create default delegate desc distinct div do downto dynamic each else empty end ensure enum equals event except exit extension external false '
-        + 'final finalize finalizer finally flags for forward from function future global group has if implementation implements implies in index inherited '
-        + 'inline interface into invariants is iterator join locked locking loop matching method mod module namespace nested new nil not notify nullable of '
-        + 'old on operator or order out override parallel params partial pinned private procedure property protected public queryable raise read readonly '
-        + 'record reintroduce remove repeat require result reverse sealed select self sequence set shl shr skip static step soft take then to true try tuple '
-        + 'type union unit unsafe until uses using var virtual raises volatile where while with write xor yield await mapped deprecated stdcall cdecl pascal '
-        + 'register safecall overload library platform reference packed strict published autoreleasepool selector strong weak unretained'
+      keyword: [
+        "abstract",
+        "add",
+        "and",
+        "array",
+        "as",
+        "asc",
+        "asm",
+        "aspect",
+        "assembly",
+        "async",
+        "autoreleasepool",
+        "await",
+        "begin",
+        "block",
+        "break",
+        "by",
+        "case",
+        "cdecl",
+        "class",
+        "const",
+        "constructor",
+        "continue",
+        "copy",
+        "create",
+        "default",
+        "delegate",
+        "deprecated",
+        "desc",
+        "destructor",
+        "dimension",
+        "distinct",
+        "div",
+        "do",
+        "downto",
+        "dynamic",
+        "each",
+        "else",
+        "empty",
+        "end",
+        "ensure",
+        "enum",
+        "equals",
+        "event",
+        "except",
+        "exit",
+        "extension",
+        "external",
+        "false",
+        "field",
+        "final",
+        "finalization",
+        "finalize",
+        "finalizer",
+        "finally",
+        "flags",
+        "for",
+        "forward",
+        "from",
+        "function",
+        "future",
+        "global",
+        "goto",
+        "group",
+        "has",
+        "helper",
+        "if",
+        "implementation",
+        "implements",
+        "implies",
+        "in",
+        "index",
+        "inherited",
+        "initialization",
+        "inline",
+        "interface",
+        "into",
+        "invariants",
+        "is",
+        "iterator",
+        "join",
+        "lazy",
+        "library",
+        "lifetimestrategy",
+        "locked",
+        "locking",
+        "loop",
+        "mapped",
+        "matching",
+        "method",
+        "mod",
+        "module",
+        "namespace",
+        "nested",
+        "new",
+        "nil",
+        "not",
+        "notify",
+        "nullable",
+        "of",
+        "old",
+        "on",
+        "operator",
+        "optional",
+        "or",
+        "order",
+        "otherwise",
+        "out",
+        "overload",
+        "override",
+        "packed",
+        "parallel",
+        "param",
+        "params",
+        "partial",
+        "pascal",
+        "pinned",
+        "platform",
+        "private",
+        "procedure",
+        "property",
+        "protected",
+        "public",
+        "published",
+        "queryable",
+        "raise",
+        "raises",
+        "read",
+        "readonly",
+        "record",
+        "reference",
+        "register",
+        "reintroduce",
+        "remove",
+        "repeat",
+        "require",
+        "required",
+        "result",
+        "reverse",
+        "safecall",
+        "sealed",
+        "select",
+        "selector",
+        "self",
+        "sequence",
+        "set",
+        "shl",
+        "shr",
+        "skip",
+        "soft",
+        "static",
+        "stdcall",
+        "step",
+        "strict",
+        "strong",
+        "take",
+        "then",
+        "to",
+        "true",
+        "try",
+        "tuple",
+        "type",
+        "unconstrained",
+        "unit",
+        "unmanaged",
+        "unretained",
+        "unsafe",
+        "until",
+        "uses",
+        "using",
+        "var",
+        "virtual",
+        "volatile",
+        "weak",
+        "where",
+        "while",
+        "with",
+        "write",
+        "xor",
+        "yield"
+      ]
     };
     const CURLY_COMMENT = hljs.COMMENT(
       /\{/,
@@ -42345,6 +44837,30 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       '\\*\\)',
       { relevance: 10 }
     );
+    const RAW_STRING = {
+      scope: 'string',
+      beforeMatch: /(?:^|[^#])/, // start only at the first hash in a run
+      match: /#+("+)(?!")[\s\S]*?\1(?!")/
+    };
+    const INTERPOLATED_DOUBLE_STRING = {
+      scope: 'string',
+      begin: /\$"/,
+      end: /"/,
+      contains: [ { match: /""/ } ]
+    };
+    const INTERPOLATED_SINGLE_STRING = {
+      scope: 'string',
+      begin: /\$'/,
+      end: /'/,
+      contains: [ { match: /''/ } ],
+      illegal: /\n/
+    };
+    const DOUBLE_STRING = {
+      scope: 'string',
+      begin: /"/,
+      end: /"/,
+      contains: [ { match: /""/ } ]
+    };
     const STRING = {
       className: 'string',
       begin: '\'',
@@ -42352,8 +44868,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       contains: [ { begin: '\'\'' } ]
     };
     const CHAR_STRING = {
-      className: 'string',
-      begin: '(#\\d+)+'
+      scope: 'string',
+      match: /(#\d+|#\$[0-9a-fA-F]+)+/
     };
     const FUNCTION = {
       beginKeywords: 'function constructor destructor procedure method',
@@ -42367,6 +44883,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           end: '\\)',
           keywords: OXYGENE_KEYWORDS,
           contains: [
+            RAW_STRING,
+            INTERPOLATED_DOUBLE_STRING,
+            INTERPOLATED_SINGLE_STRING,
+            DOUBLE_STRING,
             STRING,
             CHAR_STRING
           ]
@@ -42386,11 +44906,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       name: 'Oxygene',
       case_insensitive: true,
       keywords: OXYGENE_KEYWORDS,
-      illegal: '("|\\$[G-Zg-z]|\\/\\*|</|=>|->)',
+      illegal: /(\$[G-Zg-z]|\/\*|<\/|=>|->)/,
       contains: [
         CURLY_COMMENT,
         PAREN_COMMENT,
         hljs.C_LINE_COMMENT_MODE,
+        RAW_STRING,
+        INTERPOLATED_DOUBLE_STRING,
+        INTERPOLATED_SINGLE_STRING,
+        DOUBLE_STRING,
         STRING,
         CHAR_STRING,
         hljs.NUMBER_MODE,
@@ -42405,7 +44929,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('oxygene', hljsGrammar);
-  })();/*! `parser3` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `parser3` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -42469,7 +44993,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('parser3', hljsGrammar);
-  })();/*! `perl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `perl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -42739,7 +45263,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     };
     const ATTR = {
       scope: 'attr',
-      match: /\s+:\s*\w+(\s*\(.*?\))?/,
+      match: /\s:\s*\w+(\s*\(.*?\))?/,
     };
     const VAR = {
       scope: 'variable',
@@ -42885,7 +45409,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             relevance: 0
           },
           {
-            begin: '-?\\w+\\s*=>',
+            begin: '-?\\b\\w+\\s*=>',
             relevance: 0
           }
         ]
@@ -42931,9 +45455,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         ]
       },
       {
-        className: 'function',
+        scope: 'function',
         beginKeywords: 'sub method',
-        end: '(\\s*\\(.*?\\))?[;{]',
+        end: /(?:\([^()\n]*\))?[;{]/,
         excludeEnd: true,
         relevance: 5,
         contains: [ hljs.TITLE_MODE, ATTR ]
@@ -42982,7 +45506,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('perl', hljsGrammar);
-  })();/*! `pf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `pf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -43051,7 +45575,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('pf', hljsGrammar);
-  })();/*! `pgsql` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `pgsql` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -43585,7 +46109,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('pgsql', hljsGrammar);
-  })();/*! `php` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `php` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -43595,6 +46119,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   Author: Victor Karamzin <Victor.Karamzin@enterra-inc.com>
   Contributors: Evgeny Stepanischev <imbolk@gmail.com>, Ivan Sagalaev <maniac@softwaremaniacs.org>
   Website: https://www.php.net
+  Description: Use this for plain PHP code, i.e. code that does not include the
+               surrounding `<?php ... ?>` tags. If your snippet mixes PHP with
+               HTML markup and the opening/closing tags, use `php-template`
+               instead.
   Category: common
   */
 
@@ -43621,6 +46149,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       scope: 'variable',
       match: '\\$+' + IDENT_RE,
     };
+    // One-line comments end at the closing tag as well as at the end of the
+    // line, so `// ... ?>` must not swallow the tag.
+    const LINE_COMMENT_END = /$|(?=\?>)/;
+    const C_LINE_COMMENT_MODE = hljs.COMMENT('//', LINE_COMMENT_END);
+    const HASH_COMMENT_MODE = hljs.COMMENT('#', LINE_COMMENT_END);
     const PREPROCESSOR = {
       scope: "meta",
       variants: [
@@ -44006,6 +46539,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         VARIABLE,
         LEFT_AND_RIGHT_SIDE_OF_DOUBLE_COLON,
         hljs.C_BLOCK_COMMENT_MODE,
+        C_LINE_COMMENT_MODE,
+        HASH_COMMENT_MODE,
         STRING,
         NUMBER,
         CONSTRUCTOR_CALL,
@@ -44030,6 +46565,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       NAMED_ARGUMENT,
       LEFT_AND_RIGHT_SIDE_OF_DOUBLE_COLON,
       hljs.C_BLOCK_COMMENT_MODE,
+      C_LINE_COMMENT_MODE,
+      HASH_COMMENT_MODE,
       STRING,
       NUMBER,
       CONSTRUCTOR_CALL,
@@ -44084,8 +46621,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       keywords: KEYWORDS,
       contains: [
         ATTRIBUTES,
-        hljs.HASH_COMMENT_MODE,
-        hljs.COMMENT('//', '$'),
+        HASH_COMMENT_MODE,
+        C_LINE_COMMENT_MODE,
         hljs.COMMENT(
           '/\\*',
           '\\*/',
@@ -44158,6 +46695,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
                 VARIABLE,
                 LEFT_AND_RIGHT_SIDE_OF_DOUBLE_COLON,
                 hljs.C_BLOCK_COMMENT_MODE,
+                C_LINE_COMMENT_MODE,
+                HASH_COMMENT_MODE,
                 STRING,
                 NUMBER
               ]
@@ -44219,7 +46758,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('php', hljsGrammar);
-  })();/*! `php-template` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `php-template` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -44229,6 +46768,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   Requires: xml.js, php.js
   Author: Josh Goebel <hello@joshgoebel.com>
   Website: https://www.php.net
+  Description: Use this for HTML (or other markup) with embedded PHP, i.e. code
+               that includes the `<?php ... ?>` (or `<?= ... ?>`) tags. For
+               plain PHP code without the surrounding tags, use `php` instead.
   Category: common
   */
 
@@ -44247,6 +46789,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             {
               begin: '/\\*',
               end: '\\*/',
+              skip: true
+            },
+            // a line comment ends at the closing tag too, so quotes inside it
+            // must not open a skipped string that swallows the `?>`
+            {
+              begin: /\/\/|#(?!\[)/,
+              end: /$|(?=\?>)/,
               skip: true
             },
             {
@@ -44282,7 +46831,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('php-template', hljsGrammar);
-  })();/*! `plaintext` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `plaintext` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -44310,7 +46859,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('plaintext', hljsGrammar);
-  })();/*! `pony` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `pony` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -44409,7 +46958,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('pony', hljsGrammar);
-  })();/*! `powershell` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `powershell` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -44651,14 +47200,22 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       relevance: 0
     };
 
+    // Balanced [...] return type, up to 2 levels of generic/array nesting.
+    // `+` is the .NET nested-type separator (Environment+SpecialFolder) and is
+    // not a bracket, so it stays in the atom class.
+    // e.g. [void], [int[]], [Dictionary[string, List[int]]], [System.Environment+SpecialFolder]
+    const TYPE_ATOM = /[\w., \t+]/;
+    const TYPE_INNER = hljs.regex.concat(/\[/, hljs.regex.anyNumberOfTimes(TYPE_ATOM), /\]/);
+    const TYPE_NESTED = hljs.regex.concat(/\[/, hljs.regex.anyNumberOfTimes(hljs.regex.either(TYPE_ATOM, TYPE_INNER)), /\]/);
+    const RETURN_TYPE = hljs.regex.concat(/\[/, hljs.regex.anyNumberOfTimes(hljs.regex.either(TYPE_ATOM, TYPE_NESTED)), /\]/);
+
     // It's a very general rule so I'll narrow it a bit with some strict boundaries
     // to avoid any possible false-positive collisions!
     const PS_METHODS = {
-      className: 'function',
-      begin: /\[.*\]\s*[\w]+[ ]??\(/,
+      scope: 'function',
+      begin: hljs.regex.concat(RETURN_TYPE, /\s*\w+ ?\(/),
       end: /$/,
       returnBegin: true,
-      relevance: 0,
       contains: [
         {
           className: 'keyword',
@@ -44735,7 +47292,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('powershell', hljsGrammar);
-  })();/*! `processing` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `processing` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45178,7 +47735,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('processing', hljsGrammar);
-  })();/*! `profile` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `profile` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45230,7 +47787,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('profile', hljsGrammar);
-  })();/*! `prolog` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `prolog` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45336,7 +47893,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('prolog', hljsGrammar);
-  })();/*! `properties` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `properties` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45413,7 +47970,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('properties', hljsGrammar);
-  })();/*! `protobuf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `protobuf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45501,7 +48058,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('protobuf', hljsGrammar);
-  })();/*! `puppet` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `puppet` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45656,7 +48213,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('puppet', hljsGrammar);
-  })();/*! `purebasic` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `purebasic` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45765,7 +48322,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('purebasic', hljsGrammar);
-  })();/*! `python` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `python` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -45780,6 +48337,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   function python(hljs) {
     const regex = hljs.regex;
     const IDENT_RE = /[\p{XID_Start}_]\p{XID_Continue}*/u;
+    const MODULE_PATH = regex.concat(IDENT_RE, '(?:', /[ \t]*\.[ \t]*/, IDENT_RE, ')*');
+    const IMPORT_FROM = regex.concat(
+      /[ \t]*/,
+      regex.either(
+        regex.concat(/(?:\.[ \t]*)*/, MODULE_PATH, /[ \t]+/),
+        /(?:\.[ \t]*)+/
+      ),
+      /import\b/
+    );
     const RESERVED_WORDS = [
       'and',
       'as',
@@ -45804,6 +48370,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'in',
       'is',
       'lambda',
+      'lazy',
       'match',
       'nonlocal|10',
       'not',
@@ -45820,7 +48387,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const BUILT_INS = [
       '__import__',
       'abs',
+      'aiter',
       'all',
+      'anext',
       'any',
       'ascii',
       'bin',
@@ -45843,6 +48412,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'filter',
       'float',
       'format',
+      'frozendict',
       'frozenset',
       'getattr',
       'globals',
@@ -45875,6 +48445,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'repr',
       'reversed',
       'round',
+      'sentinel',
       'set',
       'setattr',
       'slice',
@@ -45926,8 +48497,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     };
 
     const PROMPT = {
-      className: 'meta',
-      begin: /^(>>>|\.\.\.) /
+      variants: [
+        {
+          match: [/^[ \t]{0,40}/, />>> /],
+          scope: { 2: 'meta' }
+        },
+        {
+          match: /^\.\.\. /,
+          scope: 'meta'
+        }
+      ]
     };
 
     const SUBST = {
@@ -45938,9 +48517,51 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       illegal: /#/
     };
 
+    // format spec after ':' in a replacement field, may hold nested fields
+    const FORMAT_SPEC = {
+      begin: /:/,
+      end: /(?=\})/,
+      contains: []
+    };
+
+    // dict or set literal inside an expression, not a replacement field
+    const BRACES = {
+      begin: /\{/,
+      end: /\}/,
+      keywords: KEYWORDS,
+      contains: []
+    };
+
+    // calls, grouping, slices, and subscripts. A ':' inside these is not a
+    // format spec (walrus, lambda, slice).
+    const PARENS = {
+      begin: /\(/,
+      end: /\)/,
+      keywords: KEYWORDS,
+      contains: []
+    };
+    const BRACKETS = {
+      begin: /\[/,
+      end: /\]/,
+      keywords: KEYWORDS,
+      contains: []
+    };
+
     const LITERAL_BRACKET = {
       begin: /\{\{/,
       relevance: 0
+    };
+
+    // a backslash never escapes `{` in f-strings and t-strings: in `rf"\{x}"`
+    // (or `f"\{x}"`) the brace still opens a replacement field
+    const FSTRING_ESCAPE = {
+      begin: /\\[^{]/
+    };
+
+    // `\N{NAME}` is a named Unicode escape, not a replacement field
+    // (non-raw strings only)
+    const NAMED_UNICODE_ESCAPE = {
+      begin: /\\N\{[^{}\n]*\}/
     };
 
     const STRING = {
@@ -45966,20 +48587,42 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           relevance: 10
         },
         {
-          begin: /([fF][rR]|[rR][fF]|[fF])'''/,
+          begin: /[fFtT]'''/,
           end: /'''/,
           contains: [
-            hljs.BACKSLASH_ESCAPE,
+            NAMED_UNICODE_ESCAPE,
+            FSTRING_ESCAPE,
             PROMPT,
             LITERAL_BRACKET,
             SUBST
           ]
         },
         {
-          begin: /([fF][rR]|[rR][fF]|[fF])"""/,
+          begin: /[fFtT]"""/,
           end: /"""/,
           contains: [
-            hljs.BACKSLASH_ESCAPE,
+            NAMED_UNICODE_ESCAPE,
+            FSTRING_ESCAPE,
+            PROMPT,
+            LITERAL_BRACKET,
+            SUBST
+          ]
+        },
+        {
+          begin: /([fFtT][rR]|[rR][fFtT])'''/,
+          end: /'''/,
+          contains: [
+            FSTRING_ESCAPE,
+            PROMPT,
+            LITERAL_BRACKET,
+            SUBST
+          ]
+        },
+        {
+          begin: /([fFtT][rR]|[rR][fFtT])"""/,
+          end: /"""/,
+          contains: [
+            FSTRING_ESCAPE,
             PROMPT,
             LITERAL_BRACKET,
             SUBST
@@ -46004,19 +48647,39 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           end: /"/
         },
         {
-          begin: /([fF][rR]|[rR][fF]|[fF])'/,
+          begin: /[fFtT]'/,
           end: /'/,
           contains: [
-            hljs.BACKSLASH_ESCAPE,
+            NAMED_UNICODE_ESCAPE,
+            FSTRING_ESCAPE,
             LITERAL_BRACKET,
             SUBST
           ]
         },
         {
-          begin: /([fF][rR]|[rR][fF]|[fF])"/,
+          begin: /[fFtT]"/,
           end: /"/,
           contains: [
-            hljs.BACKSLASH_ESCAPE,
+            NAMED_UNICODE_ESCAPE,
+            FSTRING_ESCAPE,
+            LITERAL_BRACKET,
+            SUBST
+          ]
+        },
+        {
+          begin: /([fFtT][rR]|[rR][fFtT])'/,
+          end: /'/,
+          contains: [
+            FSTRING_ESCAPE,
+            LITERAL_BRACKET,
+            SUBST
+          ]
+        },
+        {
+          begin: /([fFtT][rR]|[rR][fFtT])"/,
+          end: /"/,
+          contains: [
+            FSTRING_ESCAPE,
             LITERAL_BRACKET,
             SUBST
           ]
@@ -46124,7 +48787,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         }
       ]
     };
+    FORMAT_SPEC.contains = [ SUBST, NUMBER ];
+    PARENS.contains = [ 'self', BRACKETS, BRACES, STRING, NUMBER, PROMPT ];
+    BRACKETS.contains = [ 'self', PARENS, BRACES, STRING, NUMBER, PROMPT ];
+    BRACES.contains = [ 'self', PARENS, BRACKETS, STRING, NUMBER, PROMPT ];
     SUBST.contains = [
+      FORMAT_SPEC,
+      PARENS,
+      BRACKETS,
+      BRACES,
       STRING,
       NUMBER,
       PROMPT
@@ -46155,6 +48826,37 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           relevance: 0
         },
         { match: /\bor\b/, scope: "keyword" },
+        {
+          // Only enter import mode for `from` followed by a module and `import`.
+          // Leave `yield from` and `raise ... from` in expression mode.
+          begin: regex.either(
+            /\bimport\b/,
+            regex.concat(/\bfrom\b/, regex.lookahead(IMPORT_FROM))
+          ),
+          end: /$/,
+          keywords: "from import as",
+          contains: [ hljs.HASH_COMMENT_MODE ]
+        },
+        {
+          match: [
+            /\./,
+            IDENT_RE,
+            /(?=\s*\()/
+          ],
+          scope: {
+            2: "title.function.invoke"
+          }
+        },
+        {
+          match: [
+            /\./,
+            IDENT_RE,
+            /(?!\s*[\(\[])/
+          ],
+          scope: {
+            2: "property"
+          }
+        },
         STRING,
         COMMENT_TYPE,
         hljs.HASH_COMMENT_MODE,
@@ -46210,7 +48912,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('python', hljsGrammar);
-  })();/*! `python-repl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `python-repl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -46251,7 +48953,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('python-repl', hljsGrammar);
-  })();/*! `q` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `q` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -46298,7 +49000,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('q', hljsGrammar);
-  })();/*! `qml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `qml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -46410,8 +49112,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       keywords: KEYWORDS,
       contains: [
         {
-          className: 'meta',
-          begin: /^\s*['"]use (strict|asm)['"]/
+          scope: 'meta',
+          // whitespace on the directive's own line only, never across a line break (#4582)
+          match: /^[^\S\r\n\u2028\u2029]*['"]use (strict|asm)['"]/
         },
         hljs.APOS_STRING_MODE,
         hljs.QUOTE_STRING_MODE,
@@ -46496,7 +49199,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('qml', hljsGrammar);
-  })();/*! `r` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `r` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -46608,7 +49311,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
                   scope: 'variable',
                   variants: [
                     { match: IDENT_RE },
-                    { match: /`(?:\\.|[^`\\])+`/ }
+                    { match: /`(?:\\.|[^`\\]){1,1024}`/ }
                   ],
                   endsParent: true
                 }
@@ -46762,7 +49465,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('r', hljsGrammar);
-  })();/*! `reasonml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `reasonml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -46913,7 +49616,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('reasonml', hljsGrammar);
-  })();/*! `rib` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `rib` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -46959,7 +49662,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('rib', hljsGrammar);
-  })();/*! `roboconf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `roboconf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -47050,7 +49753,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('roboconf', hljsGrammar);
-  })();/*! `routeros` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `routeros` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -47223,7 +49926,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('routeros', hljsGrammar);
-  })();/*! `rsl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `rsl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -47381,7 +50084,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('rsl', hljsGrammar);
-  })();/*! `ruby` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ruby` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -47615,6 +50318,35 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       ]
     };
 
+    const REGEXP_CONTAINS = [
+      hljs.BACKSLASH_ESCAPE,
+      SUBST,
+      {
+        begin: /\[/,
+        end: /\]/,
+        contains: [
+          hljs.BACKSLASH_ESCAPE
+        ]
+      },
+      {
+        begin: /\{/,
+        end: /\}/,
+        contains: [ 'self', hljs.BACKSLASH_ESCAPE, SUBST ]
+      }
+    ];
+
+    const REGEXP = {
+      scope: 'regexp',
+      contains: REGEXP_CONTAINS,
+      illegal: /\n/,
+      variants: [
+        { begin: /%r\{/, end: /\}[a-z]*/ },
+        { begin: /%r\(/, end: /\)[a-z]*/ },
+        { begin: /%r!/, end: /![a-z]*/ },
+        { begin: /%r\[/, end: /\][a-z]*/ }
+      ]
+    };
+
     const PARAMS = {
       variants: [
         {
@@ -47712,12 +50444,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       UPPER_CASE_CONSTANT,
       CLASS_REFERENCE,
       METHOD_DEFINITION,
+      REGEXP,
       {
-        // swallow namespace qualifiers before symbols
-        begin: hljs.IDENT_RE + '::' },
+        // swallow the scope resolution operator so `::` is not read as a symbol
+        begin: '::'
+      },
       {
-        className: 'symbol',
-        begin: hljs.UNDERSCORE_IDENT_RE + '(!|\\?)?:',
+        scope: 'symbol',
+        // `name:` is a symbol key, but `Name::method` is a scope resolution
+        begin: regex.concat(hljs.UNDERSCORE_IDENT_RE, /(!|\?)?:(?!:)/),
         relevance: 0
       },
       {
@@ -47750,32 +50485,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         keywords: 'unless',
         contains: [
           {
-            className: 'regexp',
-            contains: [
-              hljs.BACKSLASH_ESCAPE,
-              SUBST
-            ],
+            scope: 'regexp',
+            contains: REGEXP_CONTAINS,
             illegal: /\n/,
             variants: [
               {
                 begin: '/',
                 end: '/[a-z]*'
-              },
-              {
-                begin: /%r\{/,
-                end: /\}[a-z]*/
-              },
-              {
-                begin: '%r\\(',
-                end: '\\)[a-z]*'
-              },
-              {
-                begin: '%r!',
-                end: '![a-z]*'
-              },
-              {
-                begin: '%r\\[',
-                end: '\\][a-z]*'
               }
             ]
           }
@@ -47796,9 +50512,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const IRB_DEFAULT = [
       {
-        begin: /^\s*=>/,
+        begin: /^[^\S\r\n\u2028\u2029]*=>/,
         starts: {
           end: '$',
+          keywords: { literal: RUBY_KEYWORDS.literal },
           contains: RUBY_DEFAULT_CONTAINS
         }
       },
@@ -47838,7 +50555,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ruby', hljsGrammar);
-  })();/*! `ruleslanguage` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `ruleslanguage` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -47923,7 +50640,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('ruleslanguage', hljsGrammar);
-  })();/*! `rust` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `rust` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -47947,15 +50664,19 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const IDENT_RE = regex.concat(RAW_IDENTIFIER, hljs.IDENT_RE);
     // ============================================
     const FUNCTION_INVOKE = {
-      className: "title.function.invoke",
+      scope: "title.function.invoke",
       relevance: 0,
       begin: regex.concat(
         /\b/,
-        /(?!let|for|while|if|else|match\b)/,
+        /(?!(?:let|for|while|if|else|match)\b)/,
         IDENT_RE,
         regex.lookahead(/\s*\(/))
     };
-    const NUMBER_SUFFIX = '([ui](8|16|32|64|128|size)|f(32|64))\?';
+    const META_COMMENT = [
+      hljs.C_LINE_COMMENT_MODE,
+      hljs.COMMENT('/\\*', '\\*/', { contains: [ 'self' ] })
+    ];
+    const NUMBER_SUFFIX = '([ui](8|16|32|64|128|size)|f(16|32|64|128))\?';
     const KEYWORDS = [
       "abstract",
       "as",
@@ -47989,6 +50710,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "override",
       "priv",
       "pub",
+      "raw",
       "ref",
       "return",
       "self",
@@ -48086,6 +50808,26 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "assert_ne!",
       "debug_assert_ne!"
     ];
+    const QUOTE_STRING = hljs.inherit(hljs.QUOTE_STRING_MODE, {
+      begin: /b?"/,
+      illegal: null
+    });
+    const RAW_STRING = hljs.END_SAME_AS_BEGIN({
+      scope: 'string',
+      begin: /b?r(#{0,255})"/,
+      end: /"(#{0,255})/
+    });
+    const CHARACTER = {
+      scope: 'string',
+      begin: /b?'/,
+      end: /'/,
+      contains: [
+        {
+          scope: "char.escape",
+          match: /\\('|"|\\|\w|x\w{2}|u\w{4}|U\w{8})/
+        }
+      ]
+    };
     const TYPES = [
       "i8",
       "i16",
@@ -48099,8 +50841,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "u64",
       "u128",
       "usize",
+      "f16",
       "f32",
       "f64",
+      "f128",
       "str",
       "char",
       "bool",
@@ -48124,33 +50868,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       contains: [
         hljs.C_LINE_COMMENT_MODE,
         hljs.COMMENT('/\\*', '\\*/', { contains: [ 'self' ] }),
-        hljs.inherit(hljs.QUOTE_STRING_MODE, {
-          begin: /b?"/,
-          illegal: null
-        }),
+        QUOTE_STRING,
         {
-          className: 'symbol',
+          scope: 'symbol',
           // negative lookahead to avoid matching `'`
           begin: /'[a-zA-Z_][a-zA-Z0-9_]*(?!')/
         },
+        RAW_STRING,
+        CHARACTER,
         {
-          scope: 'string',
-          variants: [
-            { begin: /b?r(#*)"(.|\n)*?"\1(?!#)/ },
-            {
-              begin: /b?'/,
-              end: /'/,
-              contains: [
-                {
-                  scope: "char.escape",
-                  match: /\\('|\w|x\w{2}|u\w{4}|U\w{8})/
-                }
-              ]
-            }
-          ]
-        },
-        {
-          className: 'number',
+          scope: 'number',
           variants: [
             { begin: '\\b0b([01_]+)' + NUMBER_SUFFIX },
             { begin: '\\b0o([0-7_]+)' + NUMBER_SUFFIX },
@@ -48162,26 +50889,56 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         },
         {
           begin: [
+            /\bsafe/,
+            /\s+/,
+            /extern/,
+          ],
+          scope: {
+            1: "keyword",
+            3: "keyword",
+          }
+        },
+        {
+          begin: [
             /fn/,
             /\s+/,
             UNDERSCORE_IDENT_RE
           ],
-          className: {
+          scope: {
             1: "keyword",
             3: "title.function"
           }
         },
         {
-          className: 'meta',
+          scope: 'meta',
           begin: '#!?\\[',
           end: '\\]',
           contains: [
+            ...META_COMMENT,
+            QUOTE_STRING,
+            RAW_STRING,
+            CHARACTER,
             {
-              className: 'string',
-              begin: /"/,
-              end: /"/,
+              variants: [
+                {
+                  begin: /\(/,
+                  end: /\)/
+                },
+                {
+                  begin: /\[/,
+                  end: /\]/
+                },
+                {
+                  begin: /\{/,
+                  end: /\}/
+                }
+              ],
               contains: [
-                hljs.BACKSLASH_ESCAPE
+                'self',
+                ...META_COMMENT,
+                QUOTE_STRING,
+                RAW_STRING,
+                CHARACTER
               ]
             }
           ]
@@ -48193,7 +50950,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             /(?:mut\s+)?/,
             UNDERSCORE_IDENT_RE
           ],
-          className: {
+          scope: {
             1: "keyword",
             3: "keyword",
             4: "variable"
@@ -48208,7 +50965,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             /\s+/,
             /in/
           ],
-          className: {
+          scope: {
             1: "keyword",
             3: "variable",
             5: "keyword"
@@ -48220,7 +50977,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             /\s+/,
             UNDERSCORE_IDENT_RE
           ],
-          className: {
+          scope: {
             1: "keyword",
             3: "title.class"
           }
@@ -48231,7 +50988,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             /\s+/,
             UNDERSCORE_IDENT_RE
           ],
-          className: {
+          scope: {
             1: "keyword",
             3: "title.class"
           }
@@ -48245,7 +51002,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           }
         },
         {
-          className: "punctuation",
+          scope: "punctuation",
           begin: '->'
         },
         FUNCTION_INVOKE
@@ -48258,7 +51015,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('rust', hljsGrammar);
-  })();/*! `sas` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `sas` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -48824,7 +51581,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('sas', hljsGrammar);
-  })();/*! `scala` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `scala` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -49047,7 +51804,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('scala', hljsGrammar);
-  })();/*! `scheme` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `scheme` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -49252,7 +52009,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('scheme', hljsGrammar);
-  })();/*! `scilab` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `scilab` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -49315,7 +52072,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         // seems to be a guard against [ident]' or [ident].
         // perhaps to prevent attributes from flagging as keywords?
         {
-          begin: '[a-zA-Z_][a-zA-Z_0-9]*[\\.\']+',
+          begin: '\\b[a-zA-Z_][a-zA-Z_0-9]*[\\.\']+',
           relevance: 0
         },
         {
@@ -49334,12 +52091,68 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('scilab', hljsGrammar);
-  })();/*! `scss` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `scss` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
+  /**
+   * A CSS escape sequence: a backslash followed either by up to six hex digits
+   * (with an optional single trailing space) or by any one character that is not
+   * a hex digit. Newlines cannot be escaped.
+   *
+   * The hex branches are kept disjoint so the sequence cannot be split more than
+   * one way, which would let the surrounding quantifier backtrack exponentially.
+   * A run of six digits is only taken when a seventh follows, since a hex escape
+   * stops after six; every shorter run has to reach a non-hex character.
+   *
+   * https://www.w3.org/TR/css-syntax-3/#escaping
+   */
+  const ESCAPE_RE = '\\\\(?:'
+    // The first six hex digits of a longer run; the seventh belongs to the name.
+    + '[\\da-fA-F]{6}(?=[\\da-fA-F])'
+    // A complete run of one to six hex digits, optionally followed by one space.
+    + '|[\\da-fA-F]{1,6}(?![\\da-fA-F]) ?'
+    // A non-hex escape such as \:; CR and LF cannot follow the backslash.
+    + '|[^\\da-fA-F\\r\\n]'
+    + ')';
+
+  /**
+   * Builds a selector name pattern that also accepts CSS escape sequences, so
+   * that names such as `.dark\\:hover\\:bg-sky-500` are matched in one piece
+   * instead of breaking apart at the backslash.
+   *
+   * @param {string} first character class the name may begin with
+   * @param {string} rest character class the remaining characters may use
+   */
+  const SELECTOR_IDENT_RE = (first, rest) =>
+    '(?:' + first + '|' + ESCAPE_RE + ')(?:' + rest + '|' + ESCAPE_RE + ')*';
+
+  // Longest first. A shorter alternative wins if it is listed earlier (`s` before `svmin`).
+  const CSS_LENGTH_UNITS = [
+    'svmin', 'svmax',
+    'lvmin', 'lvmax',
+    'dvmin', 'dvmax',
+    'cqmin', 'cqmax',
+    'vmin', 'vmax',
+    'dpcm', 'dppx',
+    'grad', 'turn',
+    'svw', 'svh', 'svi', 'svb',
+    'lvw', 'lvh', 'lvi', 'lvb',
+    'dvw', 'dvh', 'dvi', 'dvb',
+    'cqw', 'cqh', 'cqi', 'cqb',
+    'rem', 'dpi', 'kHz',
+    'deg', 'rad',
+    'em', 'ex', 'ch',
+    'vw', 'vh', 'vi', 'vb',
+    'cm', 'mm', 'in', 'pt', 'pc', 'px',
+    'Hz', 'ms',
+    '%', 's'
+  ];
+
   const MODES = (hljs) => {
+    const regex = hljs.regex;
+
     return {
       IMPORTANT: {
         scope: 'meta',
@@ -49350,9 +52163,37 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         scope: 'number',
         begin: /#(([0-9a-fA-F]{3,4})|(([0-9a-fA-F]{2}){3,4}))\b/
       },
+      UNICODE_RANGE: {
+        scope: 'number',
+        begin: /\b[Uu]\+[0-9A-Fa-f][0-9A-Fa-f?]{0,5}(-[0-9A-Fa-f][0-9A-Fa-f]{0,5})?/
+      },
       FUNCTION_DISPATCH: {
         className: "built_in",
         begin: /[\w-]+(?=\()/
+      },
+      // url() and Less data-uri() take a quoted string or an unquoted URL token.
+      // The name is scoped here so it is not eaten before FUNCTION_DISPATCH, and
+      // the opening parenthesis is consumed but not scoped. Quoted arguments stay
+      // real strings, including data-uri's two-string form. An unquoted token may
+      // contain commas (data URLs). A comma does not start a token, so it stays
+      // plain between data-uri's quoted arguments. The mode also ends at a newline
+      // so a missing ')' cannot consume the next rule.
+      URL_FUNCTION: {
+        begin: [/\b(?:url|data-uri)\b/, /\(/],
+        beginScope: { 1: 'built_in' },
+        end: /\)|\n/,
+        // A missing ')' must not scan into the next rule for a later parenthesis.
+        endsWithParent: true,
+        contains: [
+          hljs.APOS_STRING_MODE,
+          hljs.QUOTE_STRING_MODE,
+          {
+            scope: 'string',
+            // Do not start on a brace; that belongs to the surrounding rule.
+            begin: /[^)\s,'"{}]/,
+            end: /(?=[)\s'"{}])/
+          }
+        ]
       },
       ATTRIBUTE_SELECTOR_MODE: {
         scope: 'selector-attr',
@@ -49366,20 +52207,35 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       },
       CSS_NUMBER_MODE: {
         scope: 'number',
-        begin: hljs.NUMBER_RE + '(' +
-          '%|em|ex|ch|rem' +
-          '|vw|vh|vmin|vmax' +
-          '|cm|mm|in|pt|pc|px' +
-          '|deg|grad|rad|turn' +
-          '|s|ms' +
-          '|Hz|kHz' +
-          '|dpi|dpcm|dppx' +
-          ')?',
+        begin: regex.concat(
+          hljs.NUMBER_RE,
+          regex.optional(regex.either(...CSS_LENGTH_UNITS))
+        )
+      },
+      // Consume identifiers before CSS_NUMBER_MODE can split a digit after '-'.
+      // preserve-3d / --gray-500 start at a letter; --3d starts at '--', before
+      // the number rule can match the digit. Forward scan only: no lookbehind
+      // (v11) and no callback. relevance 0 so idents do not affect autodetection.
+      CSS_IDENTIFIER: {
+        match: /[a-zA-Z_][a-zA-Z0-9_-]*|--[0-9][a-zA-Z0-9_-]*/,
         relevance: 0
       },
       CSS_VARIABLE: {
-        className: "attr",
-        begin: /--[A-Za-z_][A-Za-z0-9_-]*/
+        // A dashed identifier can start with another hyphen or a digit after '--'.
+        scope: "attr",
+        match: /--[A-Za-z0-9_-]+/
+      },
+      // `from` / `to` keyframe selectors (scoped like CSS does it). Only a whole
+      // word whose next token is `{`, `,`, end of line, or the start of a
+      // comment. Comment rules already in the grammar consume the comment; do
+      // not lex it here. Leave `to right`, `@for $i from 1 through 3`, and
+      // `&-leave-to {}` alone.
+      KEYFRAME_POSITION: {
+        match: [
+          /(?:^|[\s,{}])/,
+          /(?:from|to)(?=\s*(?:\/\*|\/\/|[{,]|$))/
+        ],
+        scope: { 2: "selector-tag" }
       }
     };
   };
@@ -49513,6 +52369,43 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     ...SVG_TAGS,
   ];
 
+  // Root and limit selectors live in the @scope prelude, not in a declaration.
+  const SCOPE_AT_RULE = (hljs, modes, {
+    lineComments = false,
+    selectorInterpolation
+  } = {}) => {
+    const regex = hljs.regex;
+    const comments = lineComments
+      ? [ hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE ]
+      : [ hljs.C_BLOCK_COMMENT_MODE ];
+    const ident = SELECTOR_IDENT_RE('[a-zA-Z_-]', '[a-zA-Z0-9_-]');
+    const id = SELECTOR_IDENT_RE('[a-zA-Z0-9_-]', '[a-zA-Z0-9_-]');
+    const selectorGroup = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [
+        ...comments,
+        modes.ATTRIBUTE_SELECTOR_MODE,
+        ...(selectorInterpolation ? [selectorInterpolation] : []),
+        { match: regex.concat(/\./, ident), scope: 'selector-class' },
+        { match: regex.concat(/#/, id), scope: 'selector-id' },
+        {
+          match: regex.concat(/::?/, '(?:' + PSEUDO_SELECTORS.join('|') + ')', /(?![\w-])/),
+          scope: 'selector-pseudo'
+        },
+        'self'
+      ]
+    };
+    return {
+      // Less may use this name for a variable, a ruleset call, or a map lookup.
+      begin: /@scope(?!\s*(?::|\[|\(\s*\)))(?=[\s({]|\/\*|$)/,
+      beginScope: 'keyword',
+      end: /(?=[{};])/,
+      keywords: { $pattern: /[a-z-]+/, keyword: 'to' },
+      contains: [ ...comments, selectorGroup ]
+    };
+  };
+
   // Sorting, then reversing makes sure longer attributes/elements like
   // `font-weight` are matched fully instead of getting false positives on say `font`
 
@@ -49527,6 +52420,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'device-height',
     'device-width',
     'display-mode',
+    'dynamic-range',
     'forced-colors',
     'grid',
     'height',
@@ -49539,12 +52433,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer',
     'prefers-color-scheme',
     'prefers-contrast',
+    'prefers-reduced-data',
     'prefers-reduced-motion',
     'prefers-reduced-transparency',
     'resolution',
     'scan',
     'scripting',
     'update',
+    'video-dynamic-range',
     'width',
     // TODO: find a better solution?
     'min-width',
@@ -49616,8 +52512,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'where' // where()
   ].sort().reverse();
 
+  const DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS = [
+    'checkmark',
+    'details-content',
+    'file-selector-button',
+    'picker',
+    'picker-icon'
+  ];
+
   // https://developer.mozilla.org/en-US/docs/Web/CSS/Pseudo-elements
   const PSEUDO_ELEMENTS = [
+    ...DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS,
     'after',
     'backdrop',
     'before',
@@ -49626,12 +52531,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'first-letter',
     'first-line',
     'grammar-error',
+    'highlight',
     'marker',
     'part',
     'placeholder',
+    'search-text',
     'selection',
     'slotted',
-    'spelling-error'
+    'spelling-error',
+    'target-text',
+    'view-transition',
+    'view-transition-group',
+    'view-transition-group-children',
+    'view-transition-image-pair',
+    'view-transition-old',
+    'view-transition-new',
   ].sort().reverse();
 
   const ATTRIBUTES = [
@@ -49642,6 +52556,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'alignment-baseline',
     'all',
     'anchor-name',
+    'anchor-scope',
     'animation',
     'animation-composition',
     'animation-delay',
@@ -49783,6 +52698,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'container-type',
     'content',
     'content-visibility',
+    'corner-bottom-left-shape',
+    'corner-bottom-right-shape',
+    'corner-shape',
+    'corner-top-left-shape',
+    'corner-top-right-shape',
     'counter-increment',
     'counter-reset',
     'counter-set',
@@ -50009,6 +52929,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer-events',
     'position',
     'position-anchor',
+    'position-area',
+    'position-try',
+    'position-try-fallbacks',
+    'position-try-order',
     'position-visibility',
     'print-color-adjust',
     'quotes',
@@ -50118,6 +53042,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'transition-timing-function',
     'translate',
     'unicode-bidi',
+    'unicode-range',
     'user-modify',
     'user-select',
     'vector-effect',
@@ -50126,7 +53051,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'view-timeline-axis',
     'view-timeline-inset',
     'view-timeline-name',
+    'view-transition-class',
+    'view-transition-group',
     'view-transition-name',
+    'view-transition-scope',
     'visibility',
     'voice-balance',
     'voice-duration',
@@ -50150,6 +53078,56 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'z-index',
     'zoom'
   ].sort().reverse();
+
+  const COUNTER_STYLE_DESCRIPTORS = [
+    'additive-symbols', 'fallback', 'negative', 'pad', 'prefix',
+    'range', 'speak-as', 'suffix', 'symbols', 'system'
+  ];
+
+  const COUNTER_STYLE_AT_RULE = (hljs, modes, { lineComments = false } = {}) => {
+    const regex = hljs.regex;
+    const comments = lineComments
+      ? [ hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE ]
+      : [ hljs.C_BLOCK_COMMENT_MODE ];
+    const trivia = /(?:[\t\n\f\r ]|\/\*(?:[^*]|\*(?!\/))*\*\/)/;
+    const ident = SELECTOR_IDENT_RE('[a-zA-Z_\\u0080-\\uffff-]', '[a-zA-Z0-9_\\u0080-\\uffff-]');
+    const values = [
+      ...comments,
+      hljs.QUOTE_STRING_MODE,
+      hljs.APOS_STRING_MODE,
+      modes.CSS_NUMBER_MODE,
+      modes.FUNCTION_DISPATCH
+    ];
+    const parameters = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [ ...values, 'self' ]
+    };
+    return {
+      begin: regex.concat(
+        /@counter-style/,
+        regex.lookahead(regex.concat(trivia, '+', ident, trivia, '*', /\{/))
+      ),
+      beginScope: 'keyword',
+      end: /\}/,
+      contains: [
+        ...comments,
+        {
+          begin: [
+            /(?:^|[\s;{])/,
+            regex.either(...COUNTER_STYLE_DESCRIPTORS),
+            regex.lookahead(regex.concat(trivia, '*', /:/))
+          ],
+          beginScope: { 2: 'attribute' },
+          end: /(?=[;}])/,
+          contains: [ ...values, parameters ]
+        }
+      ]
+    };
+  };
+
+  // some grammars use them all as a single group
+  const PSEUDO_SELECTORS = PSEUDO_CLASSES.concat(PSEUDO_ELEMENTS).sort().reverse();
 
   /*
   Language: SCSS
@@ -50182,17 +53160,18 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       contains: [
         hljs.C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE,
+        COUNTER_STYLE_AT_RULE(hljs, modes, { lineComments: true }),
         // to recognize keyframe 40% etc which are outside the scope of our
         // attribute value mode
         modes.CSS_NUMBER_MODE,
         {
           className: 'selector-id',
-          begin: '#[A-Za-z0-9_-]+',
+          begin: '#' + SELECTOR_IDENT_RE('[A-Za-z0-9_-]', '[A-Za-z0-9_-]'),
           relevance: 0
         },
         {
           className: 'selector-class',
-          begin: '\\.[A-Za-z0-9_-]+',
+          begin: '\\.' + SELECTOR_IDENT_RE('[A-Za-z0-9_-]', '[A-Za-z0-9_-]'),
           relevance: 0
         },
         modes.ATTRIBUTE_SELECTOR_MODE,
@@ -50202,6 +53181,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           // was there, before, but why?
           relevance: 0
         },
+        modes.KEYFRAME_POSITION,
         {
           className: 'selector-pseudo',
           begin: ':(' + PSEUDO_CLASSES$1.join('|') + ')'
@@ -50231,10 +53211,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             VARIABLE,
             modes.HEXCOLOR,
             modes.CSS_NUMBER_MODE,
+            modes.UNICODE_RANGE,
             hljs.QUOTE_STRING_MODE,
             hljs.APOS_STRING_MODE,
             modes.IMPORTANT,
-            modes.FUNCTION_DISPATCH
+            modes.URL_FUNCTION,
+            modes.FUNCTION_DISPATCH,
+            // property values only; @media uses its own number mode
+            modes.CSS_IDENTIFIER
           ]
         },
         // matching these here allows us to treat them more like regular CSS
@@ -50247,6 +53231,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             keyword: '@page @font-face'
           }
         },
+        SCOPE_AT_RULE(hljs, modes, { lineComments: true }),
         {
           begin: '@',
           end: '[{;]',
@@ -50257,9 +53242,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
             attribute: MEDIA_FEATURES.join(" ")
           },
           contains: [
+            hljs.C_LINE_COMMENT_MODE,
+            hljs.C_BLOCK_COMMENT_MODE,
             {
               begin: AT_IDENTIFIER,
               className: "keyword"
+            },
+            {
+              match: /\bselector(?=\()/,
+              scope: 'built_in'
             },
             {
               begin: /[a-z-]+(?=:)/,
@@ -50282,7 +53273,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('scss', hljsGrammar);
-  })();/*! `shell` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `shell` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -50309,7 +53300,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           // We cannot add \s (spaces) in the regular expression otherwise it will be too broad and produce unexpected result.
           // For instance, in the following example, it would match "echo /path/to/home >" as a prompt:
           // echo /path/to/home > t.exe
-          begin: /^\s{0,3}[/~\w\d[\]()@-]*[>%$#][ ]?/,
+          begin: /^\s{0,3}[./~\w\d[\]()@-]*[>%$#][ ]?/,
           starts: {
             end: /[^\\](?=\s*$)/,
             subLanguage: 'bash'
@@ -50324,7 +53315,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('shell', hljsGrammar);
-  })();/*! `smali` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `smali` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -50459,7 +53450,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('smali', hljsGrammar);
-  })();/*! `smalltalk` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `smalltalk` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -50537,7 +53528,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('smalltalk', hljsGrammar);
-  })();/*! `sml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `sml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -50621,7 +53612,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('sml', hljsGrammar);
-  })();/*! `sqf` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `sqf` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -50629,59 +53620,59 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   /*
   Language: SQF
   Author: Søren Enevoldsen <senevoldsen90@gmail.com>
-  Contributors: Marvin Saignat <contact@zgmrvn.com>, Dedmen Miller <dedmen@dedmen.de>, Leopard20
-  Description: Scripting language for the Arma game series
+  Contributors: Marvin Saignat <contact@zgmrvn.com>, Dedmen Miller <dedmen@dedmen.de>, Leopard20, Lou Montana
+  Description: Scripting language for the Real Virtuality engine (Arma game series, Argo, Take On Helicopters)
   Website: https://community.bistudio.com/wiki/SQF_syntax
   Category: scripting
-  Last update: 07.01.2023, Arma 3 v2.11
+  Last update: 05.08.2026, all titles up to Arma 3 v2.22 (not yet released)
   */
 
   /*
   ////////////////////////////////////////////////////////////////////////////////////////////
     * Author: Leopard20
-    
+
     * Description:
     This script can be used to dump all commands to the clipboard.
     Make sure you're using the Diag EXE to dump all of the commands.
-    
+
     * How to use:
     Simply replace the _KEYWORDS and _LITERAL arrays with the one from this sqf.js file.
     Execute the script from the debug console.
     All commands will be copied to the clipboard.
   ////////////////////////////////////////////////////////////////////////////////////////////
-  _KEYWORDS = ['if'];                                                //Array of all KEYWORDS
-  _LITERALS = ['west'];                                              //Array of all LITERALS
-  _allCommands = createHashMap;
+  private _KEYWORDS = ['if'];                                           // array of all KEYWORDS
+  private _LITERALS = ['west'];                                         // array of all LITERALS
+  private _allCommands = createHashMap;
   {
-    _type = _x select [0,1];
+    _type = _x select [0, 1];
     if (_type != "t") then {
-      _command_lowercase = ((_x select [2]) splitString " ")#(((["n", "u", "b"] find _type) - 1) max 0);
+      _command_lowercase = ((_x select [2]) splitString " ") # (((["n", "u", "b"] find _type) - 1) max 0);
       _command_uppercase = supportInfo ("i:" + _command_lowercase) # 0 # 2;
       _allCommands set [_command_lowercase, _command_uppercase];
     };
   } forEach supportInfo "";
   _allCommands = _allCommands toArray false;
-  _allCommands sort true;                                            //sort by lowercase
-  _allCommands = ((_allCommands apply {_x#1}) -_KEYWORDS)-_LITERALS; //remove KEYWORDS and LITERALS
+  _allCommands sort true;                                               // sort by lowercase
+  _allCommands = ((_allCommands apply {_x#1}) - _KEYWORDS) - _LITERALS; // remove KEYWORDS and LITERALS
   copyToClipboard (str (_allCommands select {_x regexMatch "\w+"}) regexReplace ["""", "'"] regexReplace [",", ",\n"]);
   */
 
   function sqf(hljs) {
-    // In SQF, a local variable starts with _
+    // in SQF, a local variable starts with _
     const VARIABLE = {
       className: 'variable',
       begin: /\b_+[a-zA-Z]\w*/
     };
 
-    // In SQF, a function should fit myTag_fnc_myFunction pattern
+    // in SQF, a function should fit myTag_fnc_myFunction pattern
     // https://community.bistudio.com/wiki/Functions_Library_(Arma_3)#Adding_a_Function
     const FUNCTION = {
       className: 'title',
       begin: /[a-zA-Z][a-zA-Z_0-9]*_fnc_[a-zA-Z_0-9]+/
     };
 
-    // In SQF strings, quotes matching the start are escaped by adding a consecutive.
-    // Example of single escaped quotes: " "" " and  ' '' '.
+    // in SQF strings, quotes matching the start are escaped by adding a consecutive.
+    // example of single escaped quotes: " "" " and  ' '' '.
     const STRINGS = {
       className: 'string',
       variants: [
@@ -50710,9 +53701,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const KEYWORDS = [
       'break',
-      'breakWith',
       'breakOut',
       'breakTo',
+      'breakWith',
       'case',
       'catch',
       'continue',
@@ -50724,12 +53715,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'exitWith',
       'for',
       'forEach',
+      'forEachMember',
+      'forEachMemberAgent',
+      'forEachMemberTeam',
+      'forEachReversed',
       'from',
       'if',
-      'local',
       'private',
-      'switch',
+      'privateAll',
       'step',
+      'switch',
       'then',
       'throw',
       'to',
@@ -50744,8 +53739,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'civilian',
       'configNull',
       'controlNull',
-      'displayNull',
       'diaryRecordNull',
+      'displayNull',
       'east',
       'endl',
       'false',
@@ -50753,6 +53748,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'independent',
       'lineBreak',
       'locationNull',
+      'netObjNull',
       'nil',
       'objNull',
       'opfor',
@@ -50783,6 +53779,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'actionKeysNames',
       'actionKeysNamesArray',
       'actionName',
+      'actionNow',
       'actionParams',
       'activateAddons',
       'activatedAddons',
@@ -50803,6 +53800,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'addCuratorEditableObjects',
       'addCuratorEditingArea',
       'addCuratorPoints',
+      'addCuratorSelected',
       'addEditorObject',
       'addEventHandler',
       'addForce',
@@ -50826,6 +53824,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'addMagazineGlobal',
       'addMagazinePool',
       'addMagazines',
+      'addMagazinesTurret',
       'addMagazineTurret',
       'addMenu',
       'addMenuItem',
@@ -50876,6 +53875,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'allActiveTitleEffects',
       'allAddonsInfo',
       'allAirports',
+      'allCameras',
       'allControls',
       'allCurators',
       'allCutLayers',
@@ -50885,6 +53885,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'allDiarySubjects',
       'allDisplays',
       'allEnv3DSoundSources',
+      'allExtensions',
       'allGroups',
       'allLODs',
       'allMapMarkers',
@@ -50914,6 +53915,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'ammo',
       'ammoOnPylon',
       'and',
+      'angularVelocity',
+      'angularVelocityModelSpace',
       'animate',
       'animateBay',
       'animateDoor',
@@ -50957,6 +53960,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'atan2',
       'atg',
       'ATLToASL',
+      'attachChild',
       'attachedObject',
       'attachedObjects',
       'attachedTo',
@@ -50969,7 +53973,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'backpackContainer',
       'backpackItems',
       'backpackMagazines',
+      'backpacks',
       'backpackSpaceFor',
+      'batteryChargeRTD',
       'behaviour',
       'benchmark',
       'bezierInterpolation',
@@ -50983,9 +53989,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'briefingName',
       'buildingExit',
       'buildingPos',
-      'buldozer_EnableRoadDiag',
-      'buldozer_IsEnabledRoadDiag',
-      'buldozer_LoadNewRoads',
+      'buldozer_enableRoadDiag',
+      'buldozer_isEnabledRoadDiag',
+      'buldozer_loadNewRoads',
       'buldozer_reloadOperMap',
       'buttonAction',
       'buttonSetAction',
@@ -51052,6 +54058,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'cheatsEnabled',
       'checkAIFeature',
       'checkVisibility',
+      'childAttached',
       'className',
       'clear3DENAttribute',
       'clear3DENInventory',
@@ -51063,11 +54070,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'clearItemCargo',
       'clearItemCargoGlobal',
       'clearItemPool',
+      'clearKillConfirmations',
       'clearMagazineCargo',
       'clearMagazineCargoGlobal',
       'clearMagazinePool',
       'clearOverlay',
       'clearRadio',
+      'clearVehicleInit',
       'clearWeaponCargo',
       'clearWeaponCargoGlobal',
       'clearWeaponPool',
@@ -51081,6 +54090,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'collisionDisabledWith',
       'combatBehaviour',
       'combatMode',
+      'combatPace',
       'commandArtilleryFire',
       'commandChat',
       'commander',
@@ -51099,11 +54109,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'commitOverlay',
       'compatibleItems',
       'compatibleMagazines',
+      'compatibleWeapons',
       'compile',
       'compileFinal',
       'compileScript',
       'completedFSM',
       'composeText',
+      'config_greater_greater_name',
       'configClasses',
       'configFile',
       'configHierarchy',
@@ -51142,6 +54154,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'createGuardedPoint',
       'createHashMap',
       'createHashMapFromArray',
+      'createHashMapObject',
       'createLocation',
       'createMarker',
       'createMarkerLocal',
@@ -51153,6 +54166,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'createSimpleTask',
       'createSite',
       'createSoundSource',
+      'createSoundSourceLocal',
+      'createTarget',
       'createTask',
       'createTeam',
       'createTrigger',
@@ -51201,6 +54216,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'ctrlMapAnimCommit',
       'ctrlMapAnimDone',
       'ctrlMapCursor',
+      'ctrlMapDir',
       'ctrlMapMouseOver',
       'ctrlMapPosition',
       'ctrlMapScale',
@@ -51210,6 +54226,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'ctrlModel',
       'ctrlModelDirAndUp',
       'ctrlModelScale',
+      'ctrlModelVectorSide',
       'ctrlMousePosition',
       'ctrlParent',
       'ctrlParentControlsGroup',
@@ -51295,6 +54312,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'ctrlURL',
       'ctrlURLOverlayMode',
       'ctrlVisible',
+      'ctrlWebBrowserAction',
       'ctRowControls',
       'ctRowCount',
       'ctSetCurSel',
@@ -51315,6 +54333,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'curatorPoints',
       'curatorRegisteredObjects',
       'curatorSelected',
+      'curatorSelectionPreset',
       'curatorWaypointCost',
       'current3DENOperation',
       'currentChannel',
@@ -51369,11 +54388,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'deleteResources',
       'deleteSite',
       'deleteStatus',
+      'deleteTarget',
       'deleteTeam',
       'deleteVehicle',
       'deleteVehicleCrew',
       'deleteWaypoint',
       'detach',
+      'detachChild',
       'detectedMines',
       'diag_activeMissionFSMs',
       'diag_activeScripts',
@@ -51385,18 +54406,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'diag_captureSlowFrame',
       'diag_codePerformance',
       'diag_deltaTime',
-      'diag_drawmode',
+      'diag_drawMode',
       'diag_dumpCalltraceToLog',
       'diag_dumpScriptAssembly',
       'diag_dumpTerrainSynth',
       'diag_dynamicSimulationEnd',
+      'diag_dynamicSimulationStart',
       'diag_enable',
       'diag_enabled',
       'diag_exportConfig',
       'diag_exportTerrainSVG',
       'diag_fps',
-      'diag_fpsmin',
-      'diag_frameno',
+      'diag_fpsMin',
+      'diag_frameNo',
+      'diag_getTerrainGrid',
+      'diag_getTerrainHeight',
       'diag_getTerrainSegmentOffset',
       'diag_lightNewLoad',
       'diag_list',
@@ -51405,11 +54429,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'diag_logSlowFrame',
       'diag_mergeConfigFile',
       'diag_recordTurretLimits',
-      'diag_resetFSM',
-      'diag_resetshapes',
+      'diag_remainsCollector',
+      'diag_resetAnims',
+      'diag_resetShapes',
       'diag_scope',
       'diag_setLightNew',
+      'diag_setTerrainHeight',
+      'diag_SQFCDebugDump',
       'diag_stacktrace',
+      'diag_testScriptSimpleVM',
       'diag_tickTime',
       'diag_toggle',
       'dialog',
@@ -51473,6 +54501,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'drawPolygon',
       'drawRectangle',
       'drawTriangle',
+      'drawXPolygon',
       'driver',
       'drop',
       'dynamicSimulationDistance',
@@ -51507,7 +54536,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'enableEngineArtillery',
       'enableEnvironment',
       'enableFatigue',
+      'enableFreeLook',
       'enableGunLights',
+      'enableGunStabilization',
       'enableInfoPanelComponent',
       'enableIRLasers',
       'enableMimics',
@@ -51531,6 +54562,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'enableWeaponDisassembly',
       'endLoadingScreen',
       'endMission',
+      'enemy',
       'engineOn',
       'enginesIsOnRTD',
       'enginesPowerRTD',
@@ -51552,6 +54584,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'exp',
       'expectedDestination',
       'exportJIPMessages',
+      'exportLandscapeXYZ',
       'eyeDirection',
       'eyePos',
       'face',
@@ -51589,6 +54622,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'flyInHeight',
       'flyInHeightASL',
       'focusedCtrl',
+      'focusOn',
       'fog',
       'fogForecast',
       'fogParams',
@@ -51600,6 +54634,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'forceFlagTexture',
       'forceFollowRoad',
       'forceGeneratorRTD',
+      'forceHitPointsDamageSync',
       'forceMap',
       'forceRespawn',
       'forceSpeed',
@@ -51607,9 +54642,6 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'forceWalk',
       'forceWeaponFire',
       'forceWeatherChange',
-      'forEachMember',
-      'forEachMemberAgent',
-      'forEachMemberTeam',
       'forgetTarget',
       'format',
       'formation',
@@ -51622,9 +54654,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'formLeader',
       'freeExtension',
       'freeLook',
+      'friendly',
       'fromEditor',
+      'fromJSON',
       'fuel',
       'fullCrew',
+      'gameValueToJson',
       'gearIDCAmmoCount',
       'gearSlotAmmoCount',
       'gearSlotData',
@@ -51632,17 +54667,22 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'get',
       'get3DENActionState',
       'get3DENAttribute',
+      'get3DENAttributes',
       'get3DENCamera',
       'get3DENConnections',
       'get3DENEntity',
       'get3DENEntityID',
       'get3DENGrid',
       'get3DENIconsVisible',
+      'get3DENLayer',
       'get3DENLayerEntities',
       'get3DENLinesVisible',
       'get3DENMissionAttribute',
+      'get3DENMissionAttributes',
       'get3DENMouseOver',
+      'get3DENParent',
       'get3DENSelected',
+      'getAimDirectionAndUp',
       'getAimingCoef',
       'getAllEnv3DSoundControllers',
       'getAllEnvSoundControllers',
@@ -51653,6 +54693,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getAllUnitTraits',
       'getAmmoCargo',
       'getAnimAimPrecision',
+      'getAnimationsQueue',
       'getAnimSpeedCoef',
       'getArray',
       'getArtilleryAmmo',
@@ -51665,6 +54706,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getAudioOptionVolumes',
       'getBackpackCargo',
       'getBleedingRemaining',
+      'getBoneNames',
       'getBurningValue',
       'getCalculatePlayerVisibilityByFriendly',
       'getCameraViewDirection',
@@ -51677,7 +54719,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getConnectedUAVUnit',
       'getContainerMaxLoad',
       'getCorpse',
+      'getCorpseWeaponholders',
       'getCruiseControl',
+      'getCurrentPlayerLevel',
       'getCursorObjectParams',
       'getCustomAimCoef',
       'getCustomSoundController',
@@ -51697,6 +54741,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getEditorObjectScope',
       'getElevationOffset',
       'getEngineTargetRPMRTD',
+      'getEntityInfo',
       'getEnv3DSoundController',
       'getEnvSoundController',
       'getEventHandlerInfo',
@@ -51707,6 +54752,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getFriend',
       'getFSMVariable',
       'getFuelCargo',
+      'getFuelConsumptionCoef',
       'getGraphValues',
       'getGroupIcon',
       'getGroupIconParams',
@@ -51716,9 +54762,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getHitIndex',
       'getHitPointDamage',
       'getItemCargo',
+      'getLeaning',
+      'getLightInfo',
       'getLighting',
       'getLightingAt',
       'getLoadedModsInfo',
+      'getLoginStatus',
       'getMagazineCargo',
       'getMarkerColor',
       'getMarkerPos',
@@ -51730,10 +54779,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getMissionDLCs',
       'getMissionLayerEntities',
       'getMissionLayers',
+      'getMissionOptions',
       'getMissionPath',
       'getModelInfo',
       'getMousePosition',
       'getMusicPlayedTime',
+      'getNextId',
       'getNumber',
       'getObjectArgument',
       'getObjectChildren',
@@ -51751,16 +54802,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getOrDefaultCall',
       'getOxygenRemaining',
       'getPersonUsedDLCs',
+      'getPhysicsCollisionFlag',
       'getPilotCameraDirection',
+      'getPilotCameraOpticsMode',
       'getPilotCameraPosition',
       'getPilotCameraRotation',
       'getPilotCameraTarget',
       'getPiPViewDistance',
       'getPlateNumber',
       'getPlayerChannel',
+      'getPlayerCloudId',
       'getPlayerID',
+      'getPlayerLevel',
       'getPlayerScores',
       'getPlayerUID',
+      'getPlayerUIDOld',
       'getPlayerVoNVolume',
       'getPos',
       'getPosASL',
@@ -51777,13 +54833,18 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getRemoteSensorsDisabled',
       'getRepairCargo',
       'getResolution',
+      'getRespawnVehicleInfo',
       'getRoadInfo',
       'getRotorBrakeRTD',
+      'getSelectionBones',
       'getSensorTargets',
       'getSensorThreats',
+      'getServerInfo',
       'getShadowDistance',
+      'getShotInfo',
       'getShotParents',
       'getSlingLoad',
+      'getSlotItemName',
       'getSoundController',
       'getSoundControllerResult',
       'getSpeed',
@@ -51800,13 +54861,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getTextRaw',
       'getTextureInfo',
       'getTextWidth',
-      'getTiParameters',
+      'getTIParameters',
       'getTotalDLCUsageTime',
+      'getTowParent',
       'getTrimOffsetRTD',
       'getTurretLimits',
       'getTurretOpticsMode',
       'getUnitFreefallInfo',
       'getUnitLoadout',
+      'getUnitMovesInfo',
+      'getUnitState',
       'getUnitTrait',
       'getUnloadInCombat',
       'getUserInfo',
@@ -51814,11 +54878,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'getUserMFDValue',
       'getVariable',
       'getVehicleCargo',
-      'getVehicleTiPars',
+      'getVehicleTIPars',
+      'getVideoOptions',
+      'getWaterFillPercentage',
+      'getWaterLeakiness',
       'getWeaponCargo',
       'getWeaponSway',
       'getWingsOrientationRTD',
       'getWingsPositionRTD',
+      'getWorld',
       'getWPPos',
       'glanceAt',
       'globalChat',
@@ -51830,7 +54898,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'groupFromNetId',
       'groupIconSelectable',
       'groupIconsVisible',
-      'groupID',
+      'groupId',
       'groupOwner',
       'groupRadio',
       'groups',
@@ -51843,6 +54911,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'handgunMagazine',
       'handgunWeapon',
       'handsHit',
+      'hasCustomFace',
       'hashValue',
       'hasInterface',
       'hasPilotCamera',
@@ -51858,6 +54927,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'hcShowBar',
       'hcShownBar',
       'headgear',
+      'hiddenActions',
+      'hideActions',
+      'hideBehindScripted',
       'hideBody',
       'hideObject',
       'hideObjectGlobal',
@@ -51871,12 +54943,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'htmlLoad',
       'HUDMovementLevels',
       'humidity',
+      'ignore3DENHistory',
+      'ignoreTarget',
       'image',
+      'import',
       'importAllGroups',
       'importance',
       'in',
       'inArea',
       'inAreaArray',
+      'inAreaArrayIndexes',
       'incapacitatedState',
       'inflame',
       'inflamed',
@@ -51894,6 +54970,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'inRangeOfArtillery',
       'insert',
       'insertEditorObject',
+      'insideBuilding',
       'intersect',
       'is3DEN',
       'is3DENMultiplayer',
@@ -51902,7 +54979,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'isActionMenuVisible',
       'isAgent',
       'isAimPrecisionEnabled',
+      'isAISteeringComponentEnabled',
       'isAllowedCrewInImmobile',
+      'isAppSubscribed',
       'isArray',
       'isAutoHoverOn',
       'isAutonomous',
@@ -51936,6 +55015,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'isGamePaused',
       'isGroupDeletedWhenEmpty',
       'isHidden',
+      'isHideBehindScripted',
       'isInRemainsCollector',
       'isInstructorFigureEnabled',
       'isIRLaserOn',
@@ -51959,7 +55039,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'isOnRoad',
       'isPiPEnabled',
       'isPlayer',
+      'isPlayerSupporter',
       'isRealTime',
+      'isRemoteControlling',
       'isRemoteExecuted',
       'isRemoteExecutedJIP',
       'isSaving',
@@ -51973,7 +55055,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'isSteamOverlayEnabled',
       'isStreamFriendlyUIEnabled',
       'isStressDamageEnabled',
+      'isSwitchingWeapon',
       'isText',
+      'isThrowable',
       'isTouchingGround',
       'isTurnedOut',
       'isTutHintsEnabled',
@@ -51981,6 +55065,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'isUAVConnected',
       'isUIContext',
       'isUniformAllowed',
+      'isUsingAISteeringComponent',
       'isVehicleCargo',
       'isVehicleRadarOn',
       'isVehicleSensorEnabled',
@@ -51995,6 +55080,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'joinAsSilent',
       'joinSilent',
       'joinString',
+      'jsonToGameValue',
       'kbAddDatabase',
       'kbAddDatabaseTargets',
       'kbAddTopic',
@@ -52006,6 +55092,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'keyImage',
       'keyName',
       'keys',
+      'kickPlayer',
       'knowsAbout',
       'land',
       'landAt',
@@ -52116,9 +55203,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'lnbTextRight',
       'lnbValue',
       'load',
+      'load3DENScenario',
       'loadAbs',
       'loadBackpack',
       'loadConfig',
+      'loadCuratorSelectionPreset',
       'loadFile',
       'loadGame',
       'loadIdentity',
@@ -52127,6 +55216,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'loadStatus',
       'loadUniform',
       'loadVest',
+      'local',
       'localize',
       'localNamespace',
       'locationPosition',
@@ -52143,7 +55233,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'lockIdentity',
       'lockInventory',
       'lockTurret',
-      'lockWp',
+      'lockWP',
       'log',
       'logEntities',
       'logNetwork',
@@ -52174,6 +55264,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'markerChannel',
       'markerColor',
       'markerDir',
+      'markerDrawPriority',
       'markerPolyline',
       'markerPos',
       'markerShadow',
@@ -52217,6 +55308,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'min',
       'mineActive',
       'mineDetectedBy',
+      'missileState',
       'missileTarget',
       'missileTargetPos',
       'missionConfigFile',
@@ -52247,6 +55339,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'moveInTurret',
       'moveObjectToEnd',
       'moveOut',
+      'moveTarget',
       'moveTime',
       'moveTo',
       'moveToCompleted',
@@ -52280,10 +55373,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'not',
       'numberOfEnginesRTD',
       'numberToDate',
+      'object',
       'objectCurators',
       'objectFromNetId',
       'objectParent',
       'objStatus',
+      'onBriefingGear',
       'onBriefingGroup',
       'onBriefingNotes',
       'onBriefingPlan',
@@ -52296,6 +55391,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'onGroupIconOverLeave',
       'onHCGroupSelectionChanged',
       'onMapSingleClick',
+      'onOfficialServer',
       'onPlayerConnected',
       'onPlayerDisconnected',
       'onPreloadFinished',
@@ -52304,6 +55400,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'onTeamSwitch',
       'openCuratorInterface',
       'openDLCPage',
+      'openDSInterface',
       'openGPS',
       'openMap',
       'openSteamApp',
@@ -52315,6 +55412,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'owner',
       'param',
       'params',
+      'parentAttached',
       'parseNumber',
       'parseSimpleArray',
       'parseText',
@@ -52336,6 +55434,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'playerRespawnTime',
       'playerSide',
       'playersNumber',
+      'playerTargetLock',
       'playGesture',
       'playMission',
       'playMove',
@@ -52371,6 +55470,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'primaryWeaponMagazine',
       'priority',
       'processDiaryLink',
+      'processInitCommands',
       'productVersion',
       'profileName',
       'profileNamespace',
@@ -52384,6 +55484,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'pushBack',
       'pushBackUnique',
       'putWeaponPool',
+      'pylonAction',
       'queryItemsPool',
       'queryMagazinePool',
       'queryWeaponPool',
@@ -52412,8 +55513,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'reload',
       'reloadEnabled',
       'remoteControl',
+      'remoteControlled',
       'remoteExec',
       'remoteExecCall',
+      'remoteExecutedJIPID',
       'remoteExecutedOwner',
       'remove3DENConnection',
       'remove3DENEventHandler',
@@ -52431,6 +55534,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'removeAllHandgunItems',
       'removeAllItems',
       'removeAllItemsWithMagazines',
+      'removeAllMagazines',
+      'removeAllMagazinesTurret',
       'removeAllMissionEventHandlers',
       'removeAllMPEventHandlers',
       'removeAllMusicEventHandlers',
@@ -52442,6 +55547,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'removeBackpack',
       'removeBackpackGlobal',
       'removeBinocularItem',
+      'removeClothing',
       'removeCuratorAddons',
       'removeCuratorCameraArea',
       'removeCuratorEditableObjects',
@@ -52483,6 +55589,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'removeWeaponAttachmentCargo',
       'removeWeaponCargo',
       'removeWeaponGlobal',
+      'removeWeaponItem',
       'removeWeaponTurret',
       'reportRemoteTarget',
       'requiredVersion',
@@ -52512,6 +55619,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'ropes',
       'ropesAttachedTo',
       'ropeSegments',
+      'ropeSetCargoMass',
       'ropeUnwind',
       'ropeUnwound',
       'rotorsForcesRTD',
@@ -52525,6 +55633,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'safeZoneXAbs',
       'safeZoneY',
       'save3DENInventory',
+      'save3DENPreferences',
       'saveGame',
       'saveIdentity',
       'saveJoysticks',
@@ -52542,6 +55651,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'scoreSide',
       'screenshot',
       'screenToWorld',
+      'screenToWorldDirection',
       'scriptDone',
       'scriptName',
       'scudState',
@@ -52563,9 +55673,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'selectPlayer',
       'selectRandom',
       'selectRandomWeighted',
+      'selectThrowable',
       'selectWeapon',
       'selectWeaponTurret',
+      'sendAnalyticEvent',
       'sendAUMessage',
+      'sendCloudRequest',
+      'sendCloudRequestClient',
+      'sendCloudRequestServer',
       'sendSimpleCommand',
       'sendTask',
       'sendTaskResult',
@@ -52574,10 +55689,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'serverCommand',
       'serverCommandAvailable',
       'serverCommandExecutable',
+      'serverConfigTopLevelEntry',
       'serverName',
       'serverNamespace',
+      'serverStartMission',
       'serverTime',
       'set',
+      'set3DENAttachedCursorEntity',
       'set3DENAttribute',
       'set3DENAttributes',
       'set3DENGrid',
@@ -52597,37 +55715,46 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setAmmo',
       'setAmmoCargo',
       'setAmmoOnPylon',
+      'setAngularVelocity',
+      'setAngularVelocityModelSpace',
       'setAnimSpeedCoef',
       'setAperture',
       'setApertureNew',
+      'setAPURTD',
       'setArmoryPoints',
       'setAttributes',
       'setAutonomous',
+      'setBatteryChargeRTD',
+      'setBatteryRTD',
       'setBehaviour',
       'setBehaviourStrong',
       'setBleedingRemaining',
       'setBrakesRTD',
+      'setCameraEffect',
       'setCameraInterest',
       'setCamShakeDefParams',
       'setCamShakeParams',
-      'setCamUseTi',
+      'setCamUseTI',
       'setCaptive',
       'setCenterOfMass',
       'setCollisionLight',
       'setCombatBehaviour',
       'setCombatMode',
+      'setCompassDeclination',
       'setCompassOscillation',
       'setConvoySeparation',
       'setCruiseControl',
       'setCuratorCameraAreaCeiling',
       'setCuratorCoef',
       'setCuratorEditingAreaType',
+      'setCuratorSelected',
+      'setCuratorSelectionPreset',
       'setCuratorWaypointCost',
       'setCurrentChannel',
       'setCurrentTask',
       'setCurrentWaypoint',
       'setCustomAimCoef',
-      'SetCustomMissionData',
+      'setCustomMissionData',
       'setCustomSoundController',
       'setCustomWeightRTD',
       'setDamage',
@@ -52652,7 +55779,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setEffectiveCommander',
       'setEngineRpmRTD',
       'setFace',
-      'setFaceanimation',
+      'setFaceAnimation',
       'setFatigue',
       'setFeatureType',
       'setFlagAnimationPhase',
@@ -52669,11 +55796,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setFSMVariable',
       'setFuel',
       'setFuelCargo',
+      'setFuelConsumptionCoef',
       'setGroupIcon',
       'setGroupIconParams',
       'setGroupIconsSelectable',
       'setGroupIconsVisible',
-      'setGroupid',
+      'setGroupId',
       'setGroupIdGlobal',
       'setGroupOwner',
       'setGusts',
@@ -52687,6 +55815,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setIdentity',
       'setImportance',
       'setInfoPanel',
+      'setJointDriveAngularVelocity',
+      'setJointDriveLinearVelocity',
+      'setJointDriveOrientation',
+      'setJointDrivePosition',
       'setLeader',
       'setLightAmbient',
       'setLightAttenuation',
@@ -52711,6 +55843,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setMarkerColorLocal',
       'setMarkerDir',
       'setMarkerDirLocal',
+      'setMarkerDrawPriority',
       'setMarkerPolyline',
       'setMarkerPolylineLocal',
       'setMarkerPos',
@@ -52730,6 +55863,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setMimic',
       'setMissileTarget',
       'setMissileTargetPos',
+      'setMissionOptions',
       'setMousePosition',
       'setMusicEffect',
       'setMusicEventHandler',
@@ -52752,7 +55886,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setParticleFire',
       'setParticleParams',
       'setParticleRandom',
+      'setPhysicsCollisionFlag',
       'setPilotCameraDirection',
+      'setPilotCameraOpticsMode',
       'setPilotCameraRotation',
       'setPilotCameraTarget',
       'setPilotLight',
@@ -52799,19 +55935,24 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setSpeedMode',
       'setStamina',
       'setStaminaScheme',
+      'setStarterRTD',
       'setStatValue',
       'setSuppression',
       'setSystemOfUnits',
       'setTargetAge',
+      'setTargetSize',
       'setTaskMarkerOffset',
       'setTaskResult',
       'setTaskState',
       'setTerrainGrid',
       'setTerrainHeight',
       'setText',
+      'setThrottleRTD',
       'setTimeMultiplier',
-      'setTiParameter',
+      'setTIParameter',
       'setTitleEffect',
+      'setToneMapping',
+      'setToneMappingParams',
       'setTowParent',
       'setTrafficDensity',
       'setTrafficDistance',
@@ -52850,13 +55991,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setVehicleArmor',
       'setVehicleCargo',
       'setVehicleId',
+      'setVehicleInit',
       'setVehicleLock',
       'setVehiclePosition',
       'setVehicleRadar',
       'setVehicleReceiveRemoteTargets',
       'setVehicleReportOwnPosition',
       'setVehicleReportRemoteTargets',
-      'setVehicleTiPars',
+      'setVehicleTIPars',
       'setVehicleVarName',
       'setVelocity',
       'setVelocityModelSpace',
@@ -52864,6 +56006,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'setViewDistance',
       'setVisibleIfTreeCollapsed',
       'setWantedRPMRTD',
+      'setWaterFillPercentage',
+      'setWaterLeakiness',
       'setWaves',
       'setWaypointBehaviour',
       'setWaypointCombatMode',
@@ -52897,16 +56041,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'showCommandingMenu',
       'showCompass',
       'showCuratorCompass',
-      'showGps',
+      'showGPS',
       'showHUD',
       'showLegend',
       'showMap',
+      'shownAction',
       'shownArtilleryComputer',
       'shownChat',
       'shownCompass',
       'shownCuratorCompass',
       'showNewEditorObject',
-      'shownGps',
+      'shownGPS',
       'shownHUD',
       'shownMap',
       'shownPad',
@@ -52933,6 +56078,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'simulCloudDensity',
       'simulCloudOcclusion',
       'simulInClouds',
+      'simulSetHumidity',
       'simulWeatherSync',
       'sin',
       'size',
@@ -52951,6 +56097,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'soldierMagazines',
       'someAmmo',
       'sort',
+      'soundParams',
       'soundVolume',
       'spawn',
       'speaker',
@@ -52962,9 +56109,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'squadParams',
       'stance',
       'startLoadingScreen',
+      'steamGameRecordingEvent',
       'stop',
       'stopEngineRTD',
       'stopped',
+      'stopSound',
       'str',
       'sunOrMoon',
       'supportInfo',
@@ -53023,6 +56172,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'textLog',
       'textLogFormat',
       'tg',
+      'throttleRTD',
+      'throwables',
       'time',
       'timeMultiplier',
       'titleCut',
@@ -53032,6 +56183,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'titleText',
       'toArray',
       'toFixed',
+      'toJSON',
       'toLower',
       'toLowerANSI',
       'toString',
@@ -53098,6 +56250,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'UAVControl',
       'uiNamespace',
       'uiSleep',
+      'uiTime',
       'unassignCurator',
       'unassignItem',
       'unassignTeam',
@@ -53148,6 +56301,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'vectorModelToWorldVisual',
       'vectorMultiply',
       'vectorNormalized',
+      'vectorSide',
+      'vectorSideVisual',
       'vectorUp',
       'vectorUpVisual',
       'vectorWorldToModel',
@@ -53171,12 +56326,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'vestMagazines',
       'viewDistance',
       'visibleCompass',
-      'visibleGps',
+      'visibleGPS',
       'visibleMap',
       'visiblePosition',
       'visiblePositionASL',
       'visibleScoretable',
       'visibleWatch',
+      'waterDamaged',
       'waves',
       'waypointAttachedObject',
       'waypointAttachedVehicle',
@@ -53208,6 +56364,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'weaponAccessoriesCargo',
       'weaponCargo',
       'weaponDirection',
+      'weaponDisassemblyEnabled',
       'weaponInertia',
       'weaponLowered',
       'weaponReloadingTime',
@@ -53230,7 +56387,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'worldToModelVisual',
       'worldToScreen'
     ];
-    
+
     // list of keywords from:
     // https://community.bistudio.com/wiki/PreProcessor_Commands
     const PREPROCESSOR = {
@@ -53253,7 +56410,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         hljs.C_BLOCK_COMMENT_MODE
       ]
     };
-    
+
     return {
       name: 'SQF',
       case_insensitive: true,
@@ -53273,11 +56430,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       ],
       illegal: [
         //$ is only valid when used with Hex numbers (e.g. $FF)
-        /\$[^a-fA-F0-9]/, 
+        /\$[^a-fA-F0-9]/,
         /\w\$/,
         /\?/,      //There's no ? in SQF
         /@/,       //There's no @ in SQF
-        // Brute-force-fixing the build error. See https://github.com/highlightjs/highlight.js/pull/3193#issuecomment-843088729
+        // brute-force-fixing the build error. See https://github.com/highlightjs/highlight.js/pull/3193#issuecomment-843088729
         / \| /,
         // . is only used in numbers
         /[a-zA-Z_]\./,
@@ -53292,7 +56449,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('sqf', hljsGrammar);
-  })();/*! `sql` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `sql` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -53994,7 +57151,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('sql', hljsGrammar);
-  })();/*! `stan` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `stan` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -54468,7 +57625,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           // highlights distributions that end with special endings
           scope: 'built_in',
           keywords: DISTRIBUTIONS,
-          begin: regex.concat(/\w*/, regex.either(...DISTRIBUTIONS), /(_lpdf|_lupdf|_lpmf|_cdf|_lcdf|_lccdf|_qf)(?=\s*[\(.*\)])/)
+          begin: regex.concat(/\b\w*/, regex.either(...DISTRIBUTIONS), /(_lpdf|_lupdf|_lpmf|_cdf|_lcdf|_lccdf|_qf)(?=\s*[\(.*\)])/)
         },
         {
           // highlights distributions after ~
@@ -54483,15 +57640,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           // highlights user defined distributions after ~
           begin: [
             /~/,
-            /\s*\w+(?=\s*[\(.*\)])/,
-            '(?!.*/\b(' + regex.either(...DISTRIBUTIONS) + ')\b)'
+            /\s*\w+(?=\s*[\(.*\)])/
           ],
           scope: { 2: "title.function" }
         },
         {
           // highlights user defined distributions with special endings
           scope: 'title.function',
-          begin: /\w*(_lpdf|_lupdf|_lpmf|_cdf|_lcdf|_lccdf|_qf)(?=\s*[\(.*\)])/
+          begin: /\b\w*(_lpdf|_lupdf|_lpmf|_cdf|_lcdf|_lccdf|_qf)(?=\s*[\(.*\)])/
         },
         {
           scope: 'number',
@@ -54524,7 +57680,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('stan', hljsGrammar);
-  })();/*! `stata` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `stata` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -54586,7 +57742,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('stata', hljsGrammar);
-  })();/*! `step21` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `step21` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -54662,12 +57818,68 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('step21', hljsGrammar);
-  })();/*! `stylus` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `stylus` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
+  /**
+   * A CSS escape sequence: a backslash followed either by up to six hex digits
+   * (with an optional single trailing space) or by any one character that is not
+   * a hex digit. Newlines cannot be escaped.
+   *
+   * The hex branches are kept disjoint so the sequence cannot be split more than
+   * one way, which would let the surrounding quantifier backtrack exponentially.
+   * A run of six digits is only taken when a seventh follows, since a hex escape
+   * stops after six; every shorter run has to reach a non-hex character.
+   *
+   * https://www.w3.org/TR/css-syntax-3/#escaping
+   */
+  const ESCAPE_RE = '\\\\(?:'
+    // The first six hex digits of a longer run; the seventh belongs to the name.
+    + '[\\da-fA-F]{6}(?=[\\da-fA-F])'
+    // A complete run of one to six hex digits, optionally followed by one space.
+    + '|[\\da-fA-F]{1,6}(?![\\da-fA-F]) ?'
+    // A non-hex escape such as \:; CR and LF cannot follow the backslash.
+    + '|[^\\da-fA-F\\r\\n]'
+    + ')';
+
+  /**
+   * Builds a selector name pattern that also accepts CSS escape sequences, so
+   * that names such as `.dark\\:hover\\:bg-sky-500` are matched in one piece
+   * instead of breaking apart at the backslash.
+   *
+   * @param {string} first character class the name may begin with
+   * @param {string} rest character class the remaining characters may use
+   */
+  const SELECTOR_IDENT_RE = (first, rest) =>
+    '(?:' + first + '|' + ESCAPE_RE + ')(?:' + rest + '|' + ESCAPE_RE + ')*';
+
+  // Longest first. A shorter alternative wins if it is listed earlier (`s` before `svmin`).
+  const CSS_LENGTH_UNITS = [
+    'svmin', 'svmax',
+    'lvmin', 'lvmax',
+    'dvmin', 'dvmax',
+    'cqmin', 'cqmax',
+    'vmin', 'vmax',
+    'dpcm', 'dppx',
+    'grad', 'turn',
+    'svw', 'svh', 'svi', 'svb',
+    'lvw', 'lvh', 'lvi', 'lvb',
+    'dvw', 'dvh', 'dvi', 'dvb',
+    'cqw', 'cqh', 'cqi', 'cqb',
+    'rem', 'dpi', 'kHz',
+    'deg', 'rad',
+    'em', 'ex', 'ch',
+    'vw', 'vh', 'vi', 'vb',
+    'cm', 'mm', 'in', 'pt', 'pc', 'px',
+    'Hz', 'ms',
+    '%', 's'
+  ];
+
   const MODES = (hljs) => {
+    const regex = hljs.regex;
+
     return {
       IMPORTANT: {
         scope: 'meta',
@@ -54678,9 +57890,37 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         scope: 'number',
         begin: /#(([0-9a-fA-F]{3,4})|(([0-9a-fA-F]{2}){3,4}))\b/
       },
+      UNICODE_RANGE: {
+        scope: 'number',
+        begin: /\b[Uu]\+[0-9A-Fa-f][0-9A-Fa-f?]{0,5}(-[0-9A-Fa-f][0-9A-Fa-f]{0,5})?/
+      },
       FUNCTION_DISPATCH: {
         className: "built_in",
         begin: /[\w-]+(?=\()/
+      },
+      // url() and Less data-uri() take a quoted string or an unquoted URL token.
+      // The name is scoped here so it is not eaten before FUNCTION_DISPATCH, and
+      // the opening parenthesis is consumed but not scoped. Quoted arguments stay
+      // real strings, including data-uri's two-string form. An unquoted token may
+      // contain commas (data URLs). A comma does not start a token, so it stays
+      // plain between data-uri's quoted arguments. The mode also ends at a newline
+      // so a missing ')' cannot consume the next rule.
+      URL_FUNCTION: {
+        begin: [/\b(?:url|data-uri)\b/, /\(/],
+        beginScope: { 1: 'built_in' },
+        end: /\)|\n/,
+        // A missing ')' must not scan into the next rule for a later parenthesis.
+        endsWithParent: true,
+        contains: [
+          hljs.APOS_STRING_MODE,
+          hljs.QUOTE_STRING_MODE,
+          {
+            scope: 'string',
+            // Do not start on a brace; that belongs to the surrounding rule.
+            begin: /[^)\s,'"{}]/,
+            end: /(?=[)\s'"{}])/
+          }
+        ]
       },
       ATTRIBUTE_SELECTOR_MODE: {
         scope: 'selector-attr',
@@ -54694,20 +57934,35 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       },
       CSS_NUMBER_MODE: {
         scope: 'number',
-        begin: hljs.NUMBER_RE + '(' +
-          '%|em|ex|ch|rem' +
-          '|vw|vh|vmin|vmax' +
-          '|cm|mm|in|pt|pc|px' +
-          '|deg|grad|rad|turn' +
-          '|s|ms' +
-          '|Hz|kHz' +
-          '|dpi|dpcm|dppx' +
-          ')?',
+        begin: regex.concat(
+          hljs.NUMBER_RE,
+          regex.optional(regex.either(...CSS_LENGTH_UNITS))
+        )
+      },
+      // Consume identifiers before CSS_NUMBER_MODE can split a digit after '-'.
+      // preserve-3d / --gray-500 start at a letter; --3d starts at '--', before
+      // the number rule can match the digit. Forward scan only: no lookbehind
+      // (v11) and no callback. relevance 0 so idents do not affect autodetection.
+      CSS_IDENTIFIER: {
+        match: /[a-zA-Z_][a-zA-Z0-9_-]*|--[0-9][a-zA-Z0-9_-]*/,
         relevance: 0
       },
       CSS_VARIABLE: {
-        className: "attr",
-        begin: /--[A-Za-z_][A-Za-z0-9_-]*/
+        // A dashed identifier can start with another hyphen or a digit after '--'.
+        scope: "attr",
+        match: /--[A-Za-z0-9_-]+/
+      },
+      // `from` / `to` keyframe selectors (scoped like CSS does it). Only a whole
+      // word whose next token is `{`, `,`, end of line, or the start of a
+      // comment. Comment rules already in the grammar consume the comment; do
+      // not lex it here. Leave `to right`, `@for $i from 1 through 3`, and
+      // `&-leave-to {}` alone.
+      KEYFRAME_POSITION: {
+        match: [
+          /(?:^|[\s,{}])/,
+          /(?:from|to)(?=\s*(?:\/\*|\/\/|[{,]|$))/
+        ],
+        scope: { 2: "selector-tag" }
       }
     };
   };
@@ -54836,6 +58091,37 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'clipPath'
   ];
 
+  const FONT_FEATURE_AT_RULES = [
+    'annotation',
+    'character-variant',
+    'font-feature-values',
+    'ornaments',
+    'styleset',
+    'stylistic',
+    'swash'
+  ];
+
+  // Keep font names and comments in the header rather than treating them as selectors.
+  const FONT_FEATURE_AT_RULE = (hljs, { lineBounded = false } = {}) => ({
+    begin: hljs.regex.either(
+      /@font-feature-values(?=["'])/,
+      hljs.regex.concat(
+        /@/,
+        '(?:' + FONT_FEATURE_AT_RULES.join('|') + ')',
+        /(?!\s*[:(])(?=[\s{]|\/\*|$)/
+      )
+    ),
+    beginScope: 'keyword',
+    // Only Stylus uses the newline itself to end an indented header.
+    end: lineBounded ? /(?=[{;}\r\n]|$)/ : /(?=[{;}])/,
+    contains: [
+      hljs.QUOTE_STRING_MODE,
+      hljs.APOS_STRING_MODE,
+      hljs.C_BLOCK_COMMENT_MODE,
+      hljs.C_LINE_COMMENT_MODE
+    ]
+  });
+
   const TAGS = [
     ...HTML_TAGS,
     ...SVG_TAGS,
@@ -54855,6 +58141,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'device-height',
     'device-width',
     'display-mode',
+    'dynamic-range',
     'forced-colors',
     'grid',
     'height',
@@ -54867,12 +58154,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer',
     'prefers-color-scheme',
     'prefers-contrast',
+    'prefers-reduced-data',
     'prefers-reduced-motion',
     'prefers-reduced-transparency',
     'resolution',
     'scan',
     'scripting',
     'update',
+    'video-dynamic-range',
     'width',
     // TODO: find a better solution?
     'min-width',
@@ -54944,8 +58233,17 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'where' // where()
   ].sort().reverse();
 
+  const DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS = [
+    'checkmark',
+    'details-content',
+    'file-selector-button',
+    'picker',
+    'picker-icon'
+  ];
+
   // https://developer.mozilla.org/en-US/docs/Web/CSS/Pseudo-elements
   const PSEUDO_ELEMENTS = [
+    ...DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS,
     'after',
     'backdrop',
     'before',
@@ -54954,12 +58252,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'first-letter',
     'first-line',
     'grammar-error',
+    'highlight',
     'marker',
     'part',
     'placeholder',
+    'search-text',
     'selection',
     'slotted',
-    'spelling-error'
+    'spelling-error',
+    'target-text',
+    'view-transition',
+    'view-transition-group',
+    'view-transition-group-children',
+    'view-transition-image-pair',
+    'view-transition-old',
+    'view-transition-new',
   ].sort().reverse();
 
   const ATTRIBUTES = [
@@ -54970,6 +58277,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'alignment-baseline',
     'all',
     'anchor-name',
+    'anchor-scope',
     'animation',
     'animation-composition',
     'animation-delay',
@@ -55111,6 +58419,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'container-type',
     'content',
     'content-visibility',
+    'corner-bottom-left-shape',
+    'corner-bottom-right-shape',
+    'corner-shape',
+    'corner-top-left-shape',
+    'corner-top-right-shape',
     'counter-increment',
     'counter-reset',
     'counter-set',
@@ -55337,6 +58650,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'pointer-events',
     'position',
     'position-anchor',
+    'position-area',
+    'position-try',
+    'position-try-fallbacks',
+    'position-try-order',
     'position-visibility',
     'print-color-adjust',
     'quotes',
@@ -55446,6 +58763,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'transition-timing-function',
     'translate',
     'unicode-bidi',
+    'unicode-range',
     'user-modify',
     'user-select',
     'vector-effect',
@@ -55454,7 +58772,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'view-timeline-axis',
     'view-timeline-inset',
     'view-timeline-name',
+    'view-transition-class',
+    'view-transition-group',
     'view-transition-name',
+    'view-transition-scope',
     'visibility',
     'voice-balance',
     'voice-duration',
@@ -55479,6 +58800,56 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     'zoom'
   ].sort().reverse();
 
+  const COUNTER_STYLE_DESCRIPTORS = [
+    'additive-symbols', 'fallback', 'negative', 'pad', 'prefix',
+    'range', 'speak-as', 'suffix', 'symbols', 'system'
+  ];
+
+  const COUNTER_STYLE_AT_RULE = (hljs, modes, { lineComments = false } = {}) => {
+    const regex = hljs.regex;
+    const comments = lineComments
+      ? [ hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE ]
+      : [ hljs.C_BLOCK_COMMENT_MODE ];
+    const trivia = /(?:[\t\n\f\r ]|\/\*(?:[^*]|\*(?!\/))*\*\/)/;
+    const ident = SELECTOR_IDENT_RE('[a-zA-Z_\\u0080-\\uffff-]', '[a-zA-Z0-9_\\u0080-\\uffff-]');
+    const values = [
+      ...comments,
+      hljs.QUOTE_STRING_MODE,
+      hljs.APOS_STRING_MODE,
+      modes.CSS_NUMBER_MODE,
+      modes.FUNCTION_DISPATCH
+    ];
+    const parameters = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [ ...values, 'self' ]
+    };
+    return {
+      begin: regex.concat(
+        /@counter-style/,
+        regex.lookahead(regex.concat(trivia, '+', ident, trivia, '*', /\{/))
+      ),
+      beginScope: 'keyword',
+      end: /\}/,
+      contains: [
+        ...comments,
+        {
+          begin: [
+            /(?:^|[\s;{])/,
+            regex.either(...COUNTER_STYLE_DESCRIPTORS),
+            regex.lookahead(regex.concat(trivia, '*', /:/))
+          ],
+          beginScope: { 2: 'attribute' },
+          end: /(?=[;}])/,
+          contains: [ ...values, parameters ]
+        }
+      ]
+    };
+  };
+
+  // some grammars use them all as a single group
+  PSEUDO_CLASSES.concat(PSEUDO_ELEMENTS).sort().reverse();
+
   /*
   Language: Stylus
   Author: Bryant Williams <b.n.williams@gmail.com>
@@ -55498,6 +58869,26 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       begin: '\\$' + hljs.IDENT_RE
     };
 
+    const PROPERTY_VALUE_MODES = [
+      modes.HEXCOLOR,
+      VARIABLE,
+      hljs.APOS_STRING_MODE,
+      hljs.QUOTE_STRING_MODE,
+      modes.CSS_NUMBER_MODE,
+      hljs.C_BLOCK_COMMENT_MODE,
+      modes.IMPORTANT,
+      modes.URL_FUNCTION,
+      modes.FUNCTION_DISPATCH,
+      // property values only; not @media or top-level numbers
+      modes.CSS_IDENTIFIER
+    ];
+
+    const CUSTOM_PROPERTY_PARENS = {
+      begin: /\(/,
+      end: /\)/,
+      contains: [ 'self', modes.CSS_VARIABLE, ...PROPERTY_VALUE_MODES ]
+    };
+
     const AT_KEYWORDS = [
       'charset',
       'css',
@@ -55507,15 +58898,57 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       'for',
       'import',
       'include',
-      'keyframes',
       'media',
       'mixin',
       'page',
+      'supports',
       'warn',
       'while'
     ];
 
-    const LOOKAHEAD_TAG_END = '(?=[.\\s\\n[:,(])';
+    const regex = hljs.regex;
+    const SELECTOR_IDENT_RE$1 = SELECTOR_IDENT_RE('[a-zA-Z]', '[a-zA-Z0-9_-]');
+    const LOOKAHEAD_TAG_END = /(?=[.\s\n[:,(])/;
+    const TAG_RE = regex.either(...TAGS);
+
+    const SELECTOR = (sigil, scope, boundary = '') => ({
+      scope,
+      begin: regex.concat(sigil, SELECTOR_IDENT_RE$1, boundary)
+    });
+    const TAG_SELECTOR = {
+      scope: 'selector-tag',
+      begin: regex.concat(/\b/, TAG_RE, LOOKAHEAD_TAG_END)
+    };
+    // Inside a compact chain, `>`, `+`, `~`, and `{` are legal followers, so the
+    // top-level lookahead would miss `:hover` and `::before`.
+    const COMPACT_PSEUDO = (sigil, names) => ({
+      scope: 'selector-pseudo',
+      begin: regex.concat(sigil, regex.either(...names))
+    });
+
+    // A line-start class or ID whose line has a compact combinator and a `{`.
+    // Native `>` / `+` stay outside this mode (`if a>1`, `opts.width+1px`).
+    const COMPACT_SELECTOR = {
+      begin: regex.concat(
+        /^[ \t]*[.#]/,
+        // No star before the lookahead: a starred ident here overlaps the scan
+        // and the ReDoS check flags it. The name is matched again in contains.
+        /(?=[A-Za-z_\\-][^>\n+~{]*[>+~][^{\n]*{)/
+      ),
+      returnBegin: true,
+      end: /(?={)/,
+      contains: [
+        SELECTOR(/\./, 'selector-class'),
+        SELECTOR(/#/, 'selector-id'),
+        {
+          scope: 'selector-tag',
+          match: regex.concat(/\b/, TAG_RE, /\b/)
+        },
+        COMPACT_PSEUDO(/&?:/, PSEUDO_CLASSES),
+        COMPACT_PSEUDO(/&?::?/, PSEUDO_ELEMENTS),
+        modes.ATTRIBUTE_SELECTOR_MODE
+      ]
+    };
 
     // illegals
     const ILLEGAL = [
@@ -55548,35 +58981,33 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         hljs.C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE,
 
+        FONT_FEATURE_AT_RULE(hljs, { lineBounded: true }),
+
+        COMPACT_SELECTOR,
+
         // hex colors
         modes.HEXCOLOR,
 
-        // class tag
-        {
-          begin: '\\.[a-zA-Z][a-zA-Z0-9_-]*' + LOOKAHEAD_TAG_END,
-          className: 'selector-class'
-        },
+        SELECTOR(/\./, 'selector-class', LOOKAHEAD_TAG_END),
+        SELECTOR(/#/, 'selector-id', LOOKAHEAD_TAG_END),
+        TAG_SELECTOR,
 
-        // id tag
-        {
-          begin: '#[a-zA-Z][a-zA-Z0-9_-]*' + LOOKAHEAD_TAG_END,
-          className: 'selector-id'
-        },
-
-        // tags
-        {
-          begin: '\\b(' + TAGS.join('|') + ')' + LOOKAHEAD_TAG_END,
-          className: 'selector-tag'
-        },
+        // keyframe positions
+        modes.KEYFRAME_POSITION,
 
         // psuedo selectors
         {
           className: 'selector-pseudo',
-          begin: '&?:(' + PSEUDO_CLASSES.join('|') + ')' + LOOKAHEAD_TAG_END
+          begin: regex.concat(/&?:/, regex.either(...PSEUDO_CLASSES), LOOKAHEAD_TAG_END)
         },
         {
           className: 'selector-pseudo',
-          begin: '&?:(:)?(' + PSEUDO_ELEMENTS.join('|') + ')' + LOOKAHEAD_TAG_END
+          begin: regex.concat(/&?::?/, regex.either(...PSEUDO_ELEMENTS), LOOKAHEAD_TAG_END)
+        },
+
+        {
+          match: /@property(?=\s+--)/,
+          scope: 'keyword'
         },
 
         modes.ATTRIBUTE_SELECTOR_MODE,
@@ -55595,6 +59026,32 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           }
         },
 
+        // @keyframes / @layer: scope only the keyword, then park the prelude (the
+        // name, any comments, variables) in a sub-mode so a name that collides
+        // with a CSS property (e.g. `@keyframes animation`) is not captured by
+        // the top-level attribute rule. `end` stops at `{`, `;`, or a newline --
+        // the newline is load-bearing because Stylus allows a brace-less keyframe
+        // body on the following line (see test/markup/stylus/keyframes.txt).
+        {
+          scope: 'keyword',
+          begin: /@(?:(?:-(?:o|moz|ms|webkit)-)?keyframes\b|layer(?=[\s;{]|\/\*|$))/,
+          starts: {
+            end: /[{;\n]/,
+            // the name alone is not a useful signal -- keep the prelude at
+            // relevance 0 so the at-rule scores once (the keyword), matching the
+            // other at-rules and not skewing auto-detection
+            relevance: 0,
+            contains: [
+              hljs.C_LINE_COMMENT_MODE,
+              hljs.C_BLOCK_COMMENT_MODE,
+              VARIABLE,
+              hljs.QUOTE_STRING_MODE,
+              hljs.APOS_STRING_MODE,
+              modes.CSS_VARIABLE
+            ]
+          }
+        },
+
         // @ keywords
         {
           className: 'keyword',
@@ -55603,6 +59060,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
         // variables
         VARIABLE,
+
+        COUNTER_STYLE_AT_RULE(hljs, modes, { lineComments: true }),
+        {
+          match: /@counter-style(?=[ \t]+[A-Za-z_\u0080-\uFFFF-])/,
+          scope: 'keyword'
+        },
 
         // dimension
         modes.CSS_NUMBER_MODE,
@@ -55628,36 +59091,39 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
                 VARIABLE,
                 hljs.APOS_STRING_MODE,
                 modes.CSS_NUMBER_MODE,
+                modes.UNICODE_RANGE,
                 hljs.QUOTE_STRING_MODE
               ]
             }
           ]
         },
 
-        // css variables
+        // Custom property declarations have a value, unlike bare references.
+        {
+          scope: 'attr',
+          begin: hljs.regex.concat(modes.CSS_VARIABLE.match, /(?=[ \t]*:)/),
+          starts: {
+            end: /;|$|(?=})/,
+            contains: [
+              CUSTOM_PROPERTY_PARENS,
+              modes.CSS_VARIABLE,
+              ...PROPERTY_VALUE_MODES
+            ]
+          }
+        },
         modes.CSS_VARIABLE,
 
         // attributes
         //  - only from beginning of line + whitespace
         //  - must have whitespace after it
         {
-          className: 'attribute',
+          scope: 'attribute',
           begin: '\\b(' + ATTRIBUTES.join('|') + ')\\b',
           starts: {
             // value container
             end: /;|$/,
-            contains: [
-              modes.HEXCOLOR,
-              VARIABLE,
-              hljs.APOS_STRING_MODE,
-              hljs.QUOTE_STRING_MODE,
-              modes.CSS_NUMBER_MODE,
-              hljs.C_BLOCK_COMMENT_MODE,
-              modes.IMPORTANT,
-              modes.FUNCTION_DISPATCH
-            ],
-            illegal: /\./,
-            relevance: 0
+            contains: PROPERTY_VALUE_MODES,
+            illegal: /\./
           }
         },
         modes.FUNCTION_DISPATCH
@@ -55670,7 +59136,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('stylus', hljsGrammar);
-  })();/*! `subunit` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `subunit` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -55723,7 +59189,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('subunit', hljsGrammar);
-  })();/*! `swift` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `swift` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -55750,6 +59216,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
    */
   function lookahead(re) {
     return concat('(?=', re, ')');
+  }
+
+  /**
+   * @param {RegExp | string } re
+   * @returns {string}
+   */
+  function negativeLookahead(re) {
+    return concat('(?!', re, ')');
   }
 
   /**
@@ -55793,6 +59267,18 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       + args.map((x) => source(x)).join("|") + ")";
     return joined;
   }
+
+  // BACKREF_RE matches an open parenthesis or backreference. To avoid an
+  // incorrect parse, it also matches the constructs where the meaning of
+  // parentheses, escapes, or capture counting changes.
+  new RegExp(either(
+    /\[(?:[^\\\]]|\\.)*\]/, // a character class, inside which ( and \ lose their meaning
+    /\(\?<(?![=!])[^>]+>/, // a named capture group `(?<name>` (not a lookbehind `(?<=` / `(?<!`)
+    /\(\?'[^']+'/, // a named capture group `(?'name'`
+    /\(\??/, // an opening parenthesis, capturing or non-capturing / lookahead
+    /\\([1-9][0-9]*)/, // a backreference like `\1`
+    /\\./ // any other escape sequence
+  ));
 
   const keywordWrapper = keyword => concat(
     /\b/,
@@ -56139,6 +59625,11 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
   /** @type LanguageFn */
   function swift(hljs) {
+    /**
+     * Regex for detecting a function call following an identifier.
+     */
+    const TRAILING_PAREN_REGEX = /[^\S\r\n]*\(/;
+
     const WHITESPACE = {
       match: /\s+/,
       relevance: 0
@@ -56163,10 +59654,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       ],
       className: { 2: "keyword" }
     };
-    const KEYWORD_GUARD = {
-      // Consume .keyword to prevent highlighting properties and methods as keywords.
-      match: concat(/\./, either(...keywords)),
-      relevance: 0
+    const KEYWORD_PROP_GUARD = {
+      match: [
+        /\./,
+        either(...keywords.map(keywordWrapper)),
+        negativeLookahead(TRAILING_PAREN_REGEX)
+      ],
+      scope: { 2: "property" }
     };
     const PLAIN_KEYWORDS = keywords
       .filter(kw => typeof kw === 'string')
@@ -56193,24 +59687,14 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     };
     const KEYWORD_MODES = [
       DOT_KEYWORD,
-      KEYWORD_GUARD,
+      KEYWORD_PROP_GUARD,
       KEYWORD
     ];
 
-    // https://github.com/apple/swift/tree/main/stdlib/public/core
-    const BUILT_IN_GUARD = {
-      // Consume .built_in to prevent highlighting properties and methods.
-      match: concat(/\./, either(...builtIns)),
-      relevance: 0
-    };
     const BUILT_IN = {
-      className: 'built_in',
-      match: concat(/\b/, either(...builtIns), /(?=\()/)
+      scope: 'built_in',
+      match: concat(/\b/, either(...builtIns), lookahead(TRAILING_PAREN_REGEX)),
     };
-    const BUILT_INS = [
-      BUILT_IN_GUARD,
-      BUILT_IN
-    ];
 
     // https://docs.swift.org/swift-book/ReferenceManual/LexicalStructure.html#ID418
     const OPERATOR_GUARD = {
@@ -56458,7 +59942,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         ...COMMENTS,
         REGEXP,
         ...KEYWORD_MODES,
-        ...BUILT_INS,
+        BUILT_IN,
         ...OPERATORS,
         NUMBER,
         STRING,
@@ -56513,13 +59997,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       endsParent: true,
       illegal: /["']/
     };
+
+    const FUNCTION_IDENT = either(QUOTED_IDENTIFIER.match, identifier, operator);
+
     // https://docs.swift.org/swift-book/ReferenceManual/Declarations.html#ID362
     // https://docs.swift.org/swift-book/documentation/the-swift-programming-language/declarations/#Macro-Declaration
     const FUNCTION_OR_MACRO = {
       match: [
         /(func|macro)/,
         /\s+/,
-        either(QUOTED_IDENTIFIER.match, identifier, operator)
+        FUNCTION_IDENT,
       ],
       className: {
         1: "keyword",
@@ -56585,7 +60072,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const CLASS_FUNC_DECLARATION = {
       match: [
-        /class\b/,          
+        /\bclass\b/,          
         /\s+/,
         /func\b/,
         /\s+/,
@@ -56600,7 +60087,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const CLASS_VAR_DECLARATION = {
       match: [
-        /class\b/,
+        /\bclass\b/,
         /\s+/,          
         /var\b/, 
       ],
@@ -56612,7 +60099,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const TYPE_DECLARATION = {
       begin: [
-        /(struct|protocol|class|extension|enum|actor)/,
+        /\b(struct|protocol|class|extension|enum|actor)/,
         /\s+/,
         identifier,
         /\s*/,
@@ -56641,6 +60128,48 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       ]
     };
 
+    function noneOf(list) {
+      return negativeLookahead(either(...list));
+    }
+
+    const METHODS_ONLY = [...keywords, ...builtIns];
+    const FUNCTION_CALL = {
+      variants: [
+        {
+          match: [
+            /\./,
+            FUNCTION_IDENT,
+            lookahead(TRAILING_PAREN_REGEX)
+          ],
+          scope: { 2: "title.function.invoke" }
+        },
+        {
+          match: [
+            /\./,
+            FUNCTION_IDENT,
+            negativeLookahead(TRAILING_PAREN_REGEX)
+          ],
+          scope: { 2: "property" }
+        },
+        {
+          scope: "title.function.invoke",
+          match: concat(
+            either(/\b/, /#/),
+            noneOf(METHODS_ONLY.map(x => concat(x, TRAILING_PAREN_REGEX))),
+            FUNCTION_IDENT,
+            lookahead(TRAILING_PAREN_REGEX)
+          )
+        },
+        {
+          scope: "title.function.invoke",
+          match: concat(
+            QUOTED_IDENTIFIER.match,
+            lookahead(TRAILING_PAREN_REGEX)
+          )
+        }
+      ]
+    };
+
     // Add supported submodes to string interpolation.
     for (const variant of STRING.variants) {
       const interpolation = variant.contains.find(mode => mode.label === "interpol");
@@ -56648,7 +60177,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       interpolation.keywords = KEYWORDS;
       const submodes = [
         ...KEYWORD_MODES,
-        ...BUILT_INS,
+        BUILT_IN,
         ...OPERATORS,
         NUMBER,
         STRING,
@@ -56687,14 +60216,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         },
         REGEXP,
         ...KEYWORD_MODES,
-        ...BUILT_INS,
+        BUILT_IN,
         ...OPERATORS,
         NUMBER,
         STRING,
-        ...IDENTIFIERS,
         ...ATTRIBUTES,
         TYPE,
-        TUPLE
+        TUPLE,
+        FUNCTION_CALL,
+        ...IDENTIFIERS,
       ]
     };
   }
@@ -56704,7 +60234,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('swift', hljsGrammar);
-  })();/*! `taggerscript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `taggerscript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -56772,7 +60302,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('taggerscript', hljsGrammar);
-  })();/*! `tap` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `tap` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -56828,7 +60358,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('tap', hljsGrammar);
-  })();/*! `tcl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `tcl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -56868,13 +60398,19 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "bgerror",
       "binary",
       "break",
+      "callback",
       "catch",
       "cd",
       "chan",
+      "classvariable",
       "clock",
       "close",
       "concat",
+      "const",
       "continue",
+      "coroinject",
+      "coroprobe",
+      "coroutine",
       "dde",
       "dict",
       "encoding",
@@ -56893,7 +60429,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "flush",
       "for",
       "foreach",
+      "foreachLine",
       "format",
+      "fpclassify",
       "gets",
       "glob",
       "global",
@@ -56906,23 +60444,42 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "join",
       "lappend|10",
       "lassign|10",
+      "ledit",
       "lindex|10",
+      "link",
       "linsert|10",
       "list",
       "llength|10",
+      "lmap",
       "load",
+      "lpop",
       "lrange|10",
+      "lremove",
       "lrepeat|10",
       "lreplace|10",
       "lreverse|10",
       "lsearch|10",
+      "lseq",
       "lset|10",
       "lsort|10",
       "mathfunc",
       "mathop",
       "memory",
       "msgcat",
+      "my",
+      "myclass",
+      "mymethod",
       "namespace",
+      "next",
+      "nextto",
+      "oo::abstract",
+      "oo::class",
+      "oo::configurable",
+      "oo::copy",
+      "oo::define",
+      "oo::objdefine",
+      "oo::object",
+      "oo::singleton",
       "open",
       "package",
       "parray",
@@ -56935,6 +60492,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "puts",
       "pwd",
       "read",
+      "readFile",
       "refchan",
       "regexp",
       "registry",
@@ -56944,6 +60502,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "safe",
       "scan",
       "seek",
+      "self",
       "set",
       "socket",
       "source",
@@ -56951,6 +60510,9 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "string",
       "subst",
       "switch",
+      "tailcall",
+      "tcl::prefix",
+      "tcl::process",
       "tcl_endOfWord",
       "tcl_findLibrary",
       "tcl_startOfNextWord",
@@ -56960,9 +60522,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "tcltest",
       "tclvars",
       "tell",
+      "throw",
       "time",
+      "timerate",
       "tm",
       "trace",
+      "try",
       "unknown",
       "unload",
       "unset",
@@ -56971,13 +60536,23 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       "upvar",
       "variable",
       "vwait",
-      "while"
+      "while",
+      "writeFile",
+      "yield",
+      "yieldto",
+      "zipfs",
+      "zlib"
     ];
 
     return {
       name: 'Tcl',
       aliases: [ 'tk' ],
-      keywords: KEYWORDS,
+      // Namespaced commands (`oo::class`, `pkg::create`) are not `\w+`.
+      // The variable mode matches `$ns::var` before keyword scanning.
+      keywords: {
+        $pattern: /[a-zA-Z_]\w*(::\w+)*/,
+        keyword: KEYWORDS
+      },
       contains: [
         hljs.COMMENT(';[ \\t]*#', '$'),
         hljs.COMMENT('^[ \\t]*#', '$'),
@@ -57028,7 +60603,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('tcl', hljsGrammar);
-  })();/*! `thrift` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `thrift` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -57114,7 +60689,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('thrift', hljsGrammar);
-  })();/*! `tp` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `tp` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -57295,7 +60870,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('tp', hljsGrammar);
-  })();/*! `twig` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `twig` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -57564,12 +61139,13 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('twig', hljsGrammar);
-  })();/*! `typescript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `typescript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
 
   const IDENT_RE = '[A-Za-z$_][0-9A-Za-z$_]*';
+
   const KEYWORDS = [
     "as", // for exports
     "in",
@@ -57720,6 +61296,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     "localStorage",
     "sessionStorage",
     "module",
+    "self",
     "global" // Node.js
   ];
 
@@ -57777,7 +61354,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           nextChar === "<" ||
           // the , gives away that this is not HTML
           // `<T, A extends keyof T, V>`
-          nextChar === ","
+          nextChar === "," ||
+          // the [ gives away that this is a type assertion, not HTML
+          // `<string[]>`
+          nextChar === "["
           ) {
           response.ignoreMatch();
           return;
@@ -57957,6 +61537,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         hljs.C_LINE_COMMENT_MODE
       ]
     };
+    const VALUE_START_RE = '(' + hljs.RE_STARTERS_RE + '|\\b(case|return|throw)\\b)\\s*';
     const SUBST_INTERNALS = [
       hljs.APOS_STRING_MODE,
       hljs.QUOTE_STRING_MODE,
@@ -57979,7 +61560,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         end: /\}/,
         keywords: KEYWORDS$1,
         contains: [
-          "self"
+          "self",
+          COMMENT,
+          { match: /\+\+|--/, skip: true }, // a slash after a postfix operator is division
+          { // A regexp in value position can itself contain // or /*.
+            begin: regex.concat(VALUE_START_RE, /(?=\/)/),
+            end: /(?=\S)/,
+            keywords: 'return throw case',
+            contains: [COMMENT, hljs.inherit(hljs.REGEXP_MODE, { endsParent: true })]
+          }
         ].concat(SUBST_INTERNALS)
       });
     const SUBST_AND_COMMENTS = [].concat(COMMENT, SUBST.contains);
@@ -58046,8 +61635,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       regex.either(
         // Hard coded exceptions
         /\bJSON/,
-        // Float32Array, OutT
-        /\b[A-Z][a-z]+([A-Z][a-z]*|\d)*/,
+        // Float32Array, OutT, Si18n
+        /\b[A-Z][a-z]+([A-Z][a-z]*|\d[a-z]+|\d)*/,
         // CSSFactory, CSSFactoryT
         /\b[A-Z]{2,}([A-Z][a-z]+|\d)+([A-Z][a-z]*)*/,
         // FPs, FPsT
@@ -58057,7 +61646,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         // BLAH
         // this will be flagged as a UPPER_CASE_CONSTANT instead
       ),
-      className: "title.class",
+      scope: "title.class",
       keywords: {
         _: [
           // se we still get relevance credit for JS library classes
@@ -58069,9 +61658,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 
     const USE_STRICT = {
       label: "use_strict",
-      className: 'meta',
+      scope: 'meta',
       relevance: 10,
-      begin: /^\s*['"]use (strict|asm)['"]/
+      // whitespace on the directive's own line only, never across a line break (#4582)
+      match: /^[^\S\r\n\u2028\u2029]*['"]use (strict|asm)['"]/
     };
 
     const FUNCTION_DEFINITION = {
@@ -58117,7 +61707,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         noneOf([
           ...BUILT_IN_GLOBALS,
           "super",
-          "import"
+          "import",
+          "await",
         ].map(x => `${x}\\s*\\(`)),
         IDENT_RE$1, regex.lookahead(/\s*\(/)),
       className: "title.function",
@@ -58185,8 +61776,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       aliases: ['js', 'jsx', 'mjs', 'cjs'],
       keywords: KEYWORDS$1,
       // this will be extended by TypeScript
-      exports: { PARAMS_CONTAINS, CLASS_REFERENCE },
-      illegal: /#(?![$_A-z])/,
+      exports: { PARAMS_CONTAINS, CLASS_REFERENCE, TEMPLATE_STRING },
+      illegal: /#(?![$_A-Za-z])/,
       contains: [
         hljs.SHEBANG({
           label: "shebang",
@@ -58212,7 +61803,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         },
         FUNCTION_VARIABLE,
         { // "value" container
-          begin: '(' + hljs.RE_STARTERS_RE + '|\\b(case|return|throw)\\b)\\s*',
+          begin: VALUE_START_RE,
           keywords: 'return throw case',
           relevance: 0,
           contains: [
@@ -58387,9 +61978,10 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
       contains: [ tsLanguage.exports.CLASS_REFERENCE ]
     };
     const USE_STRICT = {
-      className: 'meta',
+      scope: 'meta',
       relevance: 10,
-      begin: /^\s*['"]use strict['"]/
+      // whitespace on the directive's own line only, never across a line break (#4582)
+      match: /^[^\S\r\n\u2028\u2029]*['"]use strict['"]/
     };
     const TS_SPECIFIC_KEYWORDS = [
       "type",
@@ -58468,6 +62060,34 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     const functionDeclaration = tsLanguage.contains.find(m => m.label === "func.def");
     functionDeclaration.relevance = 0; // () => {} is more typical in TypeScript
 
+    // function identity<T>(arg: T): T {}
+    // the type parameters sit between the name and the params, so the JS
+    // rule (which expects `(` right after the name) does not match
+    const TYPE_PARAMETERS = {
+      begin: /</,
+      end: />/,
+      keywords: KEYWORDS$1,
+      contains: [
+        // `=>` inside a function type must not close the list
+        { match: /=>/ },
+        // nor a `>` inside a string literal type
+        hljs.APOS_STRING_MODE,
+        hljs.QUOTE_STRING_MODE,
+        tsLanguage.exports.TEMPLATE_STRING,
+        tsLanguage.exports.CLASS_REFERENCE,
+        'self'
+      ]
+    };
+    functionDeclaration.variants.unshift({
+      match: [
+        /function/,
+        /\s+/,
+        IDENT_RE$1,
+        /(?=\s*<)/
+      ]
+    });
+    functionDeclaration.contains.unshift(TYPE_PARAMETERS);
+
     Object.assign(tsLanguage, {
       name: 'TypeScript',
       aliases: [
@@ -58486,7 +62106,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('typescript', hljsGrammar);
-  })();/*! `vala` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `vala` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -58556,7 +62176,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('vala', hljsGrammar);
-  })();/*! `vbnet` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `vbnet` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -58722,7 +62342,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('vbnet', hljsGrammar);
-  })();/*! `vbscript` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `vbscript` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -58951,7 +62571,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('vbscript', hljsGrammar);
-  })();/*! `vbscript-html` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `vbscript-html` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -58984,7 +62604,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('vbscript-html', hljsGrammar);
-  })();/*! `verilog` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `verilog` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -59543,7 +63163,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('verilog', hljsGrammar);
-  })();/*! `vhdl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `vhdl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -59768,7 +63388,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('vhdl', hljsGrammar);
-  })();/*! `vim` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `vim` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -59906,7 +63526,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('vim', hljsGrammar);
-  })();/*! `wasm` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `wasm` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -60054,7 +63674,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('wasm', hljsGrammar);
-  })();/*! `wren` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `wren` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -60365,7 +63985,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('wren', hljsGrammar);
-  })();/*! `x86asm` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `x86asm` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -60493,12 +64113,12 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           relevance: 0
         },
         {
-          className: 'symbol',
+          scope: 'symbol',
           variants: [
             // Global label and local label
-            { begin: '^\\s*[A-Za-z._?][A-Za-z0-9_$#@~.?]*(:|\\s+label)' },
+            { begin: /^[ \t]*[A-Za-z._?][A-Za-z0-9_$#@~.?]*(:|[ \t]+label)/ },
             // Macro-local label
-            { begin: '^\\s*%%[A-Za-z0-9_$#@~.?]*:' }
+            { begin: /^[ \t]*%%[A-Za-z0-9_$#@~.?]*:/ }
           ],
           relevance: 0
         },
@@ -60515,8 +64135,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           relevance: 0
         },
         {
-          className: 'meta',
-          begin: /^\s*\.[\w_-]+/
+          scope: 'meta',
+          begin: /^[ \t]*\.[\w_-]+/
         }
       ]
     };
@@ -60527,7 +64147,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('x86asm', hljsGrammar);
-  })();/*! `xl` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `xl` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -60741,7 +64361,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('xl', hljsGrammar);
-  })();/*! `xml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `xml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -60909,10 +64529,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           starts: {
             end: /<\/style>/,
             returnEnd: true,
-            subLanguage: [
-              'css',
-              'xml'
-            ]
+            subLanguage: 'css'
           }
         },
         {
@@ -60925,11 +64542,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
           starts: {
             end: /<\/script>/,
             returnEnd: true,
-            subLanguage: [
-              'javascript',
-              'handlebars',
-              'xml'
-            ]
+            subLanguage: 'javascript'
           }
         },
         // we need this for now for jSX
@@ -60991,7 +64604,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('xml', hljsGrammar);
-  })();/*! `xquery` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `xquery` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -61008,7 +64621,8 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   */
 
   /** @type LanguageFn */
-  function xquery(_hljs) {
+  function xquery(hljs) {
+    const regex = hljs.regex;
     // see https://www.w3.org/TR/xquery/#id-terminal-delimitation
     const KEYWORDS = [
       "module",
@@ -61310,8 +64924,16 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
     };
 
     // mocha: direct_method
+    // XQuery escapes a quote by doubling it. The two alternatives do not overlap
+    // with the closer, and neither can cross a newline, so this stays linear.
+    const ATTR_VALUE = regex.either(
+      /"(?:[^"\n]|"")*"/,
+      /'(?:[^'\n]|'')*'/
+    );
+    // Optional space around `=` (`y = "2"`). The name class stops at space and `=`.
+    const ATTR = regex.concat(/\s+[^\s=>"'/]+/, /\s*=\s*/, ATTR_VALUE);
     const DIRECT = {
-      begin: /<([\w._:-]+)(\s+\S*=('|").*('|"))?>/,
+      begin: regex.concat(/<[\w._:-]+/, regex.anyNumberOfTimes(ATTR), /\s*>/),
       end: /(\/[\w._:-]+>)/,
       subLanguage: 'xml',
       contains: [
@@ -61360,7 +64982,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('xquery', hljsGrammar);
-  })();/*! `yaml` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `yaml` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -61375,20 +64997,73 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
   Category: common, config
   */
   function yaml(hljs) {
+    const regex = hljs.regex;
     const LITERALS = 'true false yes no null';
 
     // YAML spec allows non-reserved URI characters in tags.
     const URI_CHARACTERS = '[\\w#;/?:@&=+$,.~*\'()[\\]]+';
+
+    // https://yaml.org/spec/1.2.2/#692-node-anchors and #71-alias-nodes
+    // An anchor name may hold any non-space character except the flow
+    // indicators `,[]{}`. Requiring a word character first keeps value-start
+    // globs (`files: *.log`) as strings.
+    const ANCHOR_NAME_RE = /\w[^\s,[\]{}]*/;
+
+    // `&` and `*` are only node properties where a node can start: at the
+    // start of a line, after `- `, `? ` or `: `, after a flow indicator, or
+    // after a tag. Elsewhere they are part of a plain scalar (`see *notes`).
+    // (A callback because grammars may not use look-behind; Safari.)
+    const NODE_START_BEFORE_RE = /(?:^[ \t]*|[-?:][ \t]+|[[{,][ \t]*|(?:^|\s)!\S*[ \t]+)$/;
+    const onlyAtNodeStart = (match, response) => {
+      // Slice first so finding the line break itself is also bounded.
+      const lookback = match.input.slice(Math.max(0, match.index - 128), match.index);
+      const lineStart = lookback.lastIndexOf('\n') + 1;
+      const before = lookback.slice(lineStart);
+      if (!NODE_START_BEFORE_RE.test(before)) response.ignoreMatch();
+    };
+
+    // The bounded KEY run below can also start in the middle of a long plain
+    // scalar, so a run of key characters longer than the limit that ends in a
+    // colon would otherwise highlight its trailing slice as a key - a misleading
+    // suffix scope on invalid YAML. Reject such suffixes: the run of key
+    // characters ending at this colon (whatever precedes the match plus the
+    // match's own key characters) must fit inside the 1024-character limit.
+    // Bounded window probe: T key characters immediately before the match.
+    // The window is raw text, so leading indentation counts toward the budget
+    // too - a conservative bias of at most an indent's width near the limit.
+    // (A callback because grammars may not use look-behind; Safari.)
+    const KEY_RUN_CHAR_CLASS = '[\\w*@ :()\\./-]';
+    const runProbes = new Map(); // T -> RegExp; <= 1024 immutable entries, safe to share
+    const withinImplicitKeyLimit = (match, response) => {
+      const keyChars = match[0].length - 1; // the match is the key run plus its colon
+      const T = 1025 - keyChars;
+      if (match.index < T) return; // not enough room before the match to be too long
+      let probe = runProbes.get(T);
+      if (!probe) {
+        probe = new RegExp('^' + KEY_RUN_CHAR_CLASS + '{' + T + '}$');
+        runProbes.set(T, probe);
+      }
+      if (probe.test(match.input.slice(match.index - T, match.index))) {
+        response.ignoreMatch();
+      }
+    };
 
     // Define keys as starting with a word character
     // ...containing word chars, spaces, colons, forward-slashes, hyphens and periods
     // ...and ending with a colon followed immediately by a space, tab or newline.
     // The YAML spec allows for much more than this, but this covers most use-cases.
     const KEY = {
-      className: 'attr',
+      scope: 'attr',
       variants: [
         // added brackets support and special char support
-        { begin: /[\w*@][\w*@ :()\./-]*:(?=[ \t]|$)/ },
+        // Bounded on purpose: YAML caps an implicit key at 1024 characters
+        // (spec 1.2.2, sections 7.4.2 and 8.2.2). Unbounded, a long line with no
+        // key was rescanned to its end from every word - quadratic in the length
+        // of the line. See #4582.
+        {
+          begin: /[\w*@][\w*@ :()\./-]{0,1023}:(?=[ \t]|$)/,
+          'on:begin': withinImplicitKeyLimit
+        },
         { // double quoted keys - with brackets and special char support
           begin: /"[\w*@][\w*@ :()\./-]*":(?=[ \t]|$)/ },
         { // single quoted keys - with brackets and special char support
@@ -61499,12 +65174,21 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         relevance: 10
       },
       { // multi line string
-        // Blocks start with a | or > followed by a newline
-        //
-        // Indentation of subsequent lines must be the same to
-        // be considered part of the block
-        className: 'string',
-        begin: '[\\|>]([1-9]?[+-])?[ ]*\\n( +)[^ ][^\\n]*\\n(\\2[^\\n]+\\n?)*'
+        // WHY: blank-line pieces stay non-capturing so \2 is the indent
+        // group `( +)`. Capturing them would make indent \3 and \2 empty,
+        // so the block would swallow following keys.
+        scope: 'string',
+        begin: regex.concat(
+          /[\|>]/, // | or > indicator
+          /([1-9]?[+-])?/, // optional chomp / indent indicator
+          /(?:[ ]*\n)+/, // header newline plus leading blank lines
+          /( +)/, // indent of the first content line (\2)
+          /[^ ][^\n]*\n/, // first non-blank content line
+          regex.anyNumberOfTimes(regex.concat(
+            regex.anyNumberOfTimes(/[ ]*\n/), // blank lines between content
+            /\2[^\n]+\n?/ // same indent; final newline optional
+          ))
+        )
       },
       { // Ruby/Rails erb
         begin: '<%[%=-]?',
@@ -61531,13 +65215,15 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         className: 'type',
         begin: '!!' + URI_CHARACTERS
       },
-      { // fragment id &ref
-        className: 'meta',
-        begin: '&' + hljs.UNDERSCORE_IDENT_RE + '$'
+      { // anchor &ref
+        scope: 'meta',
+        match: regex.concat('&', ANCHOR_NAME_RE),
+        'on:begin': onlyAtNodeStart
       },
-      { // fragment reference *ref
-        className: 'meta',
-        begin: '\\*' + hljs.UNDERSCORE_IDENT_RE + '$'
+      { // alias *ref
+        scope: 'meta',
+        match: regex.concat(/\*/, ANCHOR_NAME_RE),
+        'on:begin': onlyAtNodeStart
       },
       { // array listing
         className: 'bullet',
@@ -61582,7 +65268,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
 })();
 
     hljs.registerLanguage('yaml', hljsGrammar);
-  })();/*! `zephir` grammar compiled for Highlight.js 11.11.1 */
+  })();/*! `zephir` grammar compiled for Highlight.js 11.13.0 */
   (function(){
     var hljsGrammar = (function () {
   'use strict';
@@ -61662,7 +65348,7 @@ if (typeof exports === 'object' && typeof module !== 'undefined') { module.expor
         },
         {
           // swallow composed identifiers to avoid parsing them as keywords
-          begin: /(::|->)+[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*/ },
+          begin: /(::|->)[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*/ },
         {
           className: 'function',
           beginKeywords: 'function fn',

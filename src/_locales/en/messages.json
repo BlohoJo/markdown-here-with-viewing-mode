@@ -32,8 +32,44 @@
   "options_page__fork_releases": {
     "message": "Releases and installation instructions"
   },
+  "options_page__fork_privacy": {
+    "message": "Privacy and data use"
+  },
   "options_page__fork_donate": {
     "message": "Both donation options support Adam Pritchard, the original author."
+  },
+  "options_page__sync_except_tex": {
+    "message": "Settings save automatically. Browser sync can share preferences except for the TeX service and consent."
+  },
+  "options_page__tex_disclosure": {
+    "message": "When you render drafts, the image service below receives each equation, including any text between the dollar signs, to generate an image. The default service is CodeCogs. Recipients may also contact the service when they display images."
+  },
+  "options_page__tex_destination": {
+    "message": "Send equations to"
+  },
+  "options_page__tex_opt_in": {
+    "message": "Allow sending equations from my drafts for TeX rendering"
+  },
+  "options_page__tex_local": {
+    "message": "This choice applies only to this browser profile. Clear the checkbox to stop future conversions or change services. Received messages and this sample preview always keep TeX as text."
+  },
+  "options_page__tex_template": {
+    "message": "HTTPS image template"
+  },
+  "options_page__tex_template_help": {
+    "message": "Use one image tag with an HTTPS source containing <code>{urlmathcode}</code> and an optional <code>alt=\"{mathcode}\"</code> attribute. Reset to Default restores the CodeCogs template."
+  },
+  "options_page__tex_invalid": {
+    "message": "Invalid template. Choose an HTTPS image service."
+  },
+  "options_page__tex_denied": {
+    "message": "Permission was declined. TeX rendering remains off."
+  },
+  "options_page__tex_unavailable": {
+    "message": "This browser cannot confirm permission. TeX rendering is off. In Firefox, use desktop version 140 or newer."
+  },
+  "options_page__tex_error": {
+    "message": "Could not save the TeX setting. Check the displayed setting and try again."
   },
   "options_page__toggle_mode": {
     "message": "Toggle Mode"
@@ -290,7 +326,7 @@
     "description": "message that shows when user changes have been saved"
   },
   "options_page__preview_markdown": {
-    "message": "```javascript<br>\nfunction syntaxHighlighting() {<br>\n&nbsp; var n = 33;<br>\n&nbsp; var s = \"hello, こんにちは\";<br>\n&nbsp; console.log(s);<br>\n}<br>\n```<br>\n<br>\n* plain<br>\n* *emphasis*<br>\n&nbsp; * **strong emphasis**<br>\n&nbsp; &nbsp; * ~~strikethrough~~<br>\n* `inline code`<br>\n<br>\n1. Numbered list<br>\n&nbsp;&nbsp;&nbsp;1. Numbered sub-list<br>\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>\n2. [Link](https://github.com/BlohoJo/markdown-here-with-viewing-mode)<br>\n<br>\n<br>\nAn image: ![Markdown Here logo](images/icon24.png)\n<br>\n<br>\n> Block quote.&nbsp; <br>\n> *With* **some** `markdown`.<br>\n<br>\nIf **TeX Math** support is enabled, this is the quadratic equation:&nbsp;<br>\n$$-b \\pm \\sqrt{b^2 - 4ac} \\over 2a$$<br>\n<br>\n# Header 1<br>\n## Header 2<br>\n### Header 3<br>\n#### Header 4<br>\n##### Header 5<br>\n###### Header 6<br>\n&nbsp; <br>\n| Tables        | Are           | Cool  |<br>\n| ------------- |:-------------:| -----:|<br>\n| column 3 is   | right-aligned | $$1600 |<br>\n| column 2 is   | centered      |   $$12 |<br>\n| zebra stripes | are neat      |    $$1 |<br>\n<br>\nHere's a horizontal rule:<br>\n<br>\n---<br>\n<br>\n```<br>\ncode block<br>\nwith no highlighting<br>\n```<br>\n<br>\n",
+    "message": "```javascript<br>\nfunction syntaxHighlighting() {<br>\n&nbsp; var n = 33;<br>\n&nbsp; var s = \"hello, こんにちは\";<br>\n&nbsp; console.log(s);<br>\n}<br>\n```<br>\n<br>\n* plain<br>\n* *emphasis*<br>\n&nbsp; * **strong emphasis**<br>\n&nbsp; &nbsp; * ~~strikethrough~~<br>\n* `inline code`<br>\n<br>\n1. Numbered list<br>\n&nbsp;&nbsp;&nbsp;1. Numbered sub-list<br>\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1. Numbered sub-sub-list<br>\n2. [Link](https://github.com/BlohoJo/markdown-here-with-viewing-mode)<br>\n<br>\n<br>\nAn image: ![Markdown Here logo](images/icon24.png)\n<br>\n<br>\n> Block quote.&nbsp; <br>\n> *With* **some** `markdown`.<br>\n<br>\nOnly drafts render **TeX Math**. This sample stays as text.&nbsp;<br>\n$$-b \\pm \\sqrt{b^2 - 4ac} \\over 2a$$<br>\n<br>\n# Header 1<br>\n## Header 2<br>\n### Header 3<br>\n#### Header 4<br>\n##### Header 5<br>\n###### Header 6<br>\n&nbsp; <br>\n| Tables        | Are           | Cool  |<br>\n| ------------- |:-------------:| -----:|<br>\n| column 3 is   | right-aligned | $$1600 |<br>\n| column 2 is   | centered      |   $$12 |<br>\n| zebra stripes | are neat      |    $$1 |<br>\n<br>\nHere's a horizontal rule:<br>\n<br>\n---<br>\n<br>\n```<br>\ncode block<br>\nwith no highlighting<br>\n```<br>\n<br>\n",
     "description": "This doesn't need to be translated, unless you want to make it more relevant to your language. The raw Markdown used for previewing user styling changes. Also shows users what can be done with Markdown. Please note that the double dollar signs ($$) are needed to make a single dollar sign in the application."
   },
   "currently_in_use": {

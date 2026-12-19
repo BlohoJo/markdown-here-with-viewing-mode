@@ -89,9 +89,7 @@ MdhHtmlToText.prototype._preprocess = function() {
 
   this.preprocessInfo = { html: html, exclusions: [] };
 
-  // The default behaviour for `jsHtmlToText.js` is to strip out tags (and their
-  // inner text/html) that it doesn't expect/want. But we want some tag blocks
-  // to remain intact.
+  // Keep quoted replies intact instead of reducing them to editor text.
   this.excludeTagBlocks('blockquote', true);
 
   // Try to leave intact the line that Gmail adds that says:
@@ -168,10 +166,7 @@ MdhHtmlToText.prototype._preprocess = function() {
       .replace(/<div\b[^>]*>/ig, '')
 
       // <img> tags --> textual <img> tags
-      .replace(/<(img[^>]*)>/ig, '&lt;$1&gt;')
-
-      // &nbsp; --> space
-      .replace(/&nbsp;/ig, ' ');
+      .replace(/<(img[^>]*)>/ig, '&lt;$1&gt;');
 };
 
 

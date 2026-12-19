@@ -1,6 +1,15 @@
 Change Log
 ==========
 
+2026-12-19: v2.17.1
+-------------------
+
+* Look for the fork’s new eye icon in the toolbar and extension manager.
+* Optional TeX rendering for drafts now requires approval on each browser profile. Check the HTTPS destination in Options before enabling it. In Firefox, also approve the optional personal communications permission. Received messages and the Options sample keep equations local.
+* Opening Options no longer loads a PayPal pixel. Both donation buttons still support Adam Pritchard.
+* Updated the Markdown parser, HTML sanitizer and syntax highlighter. Custom behavior lives in the extension’s own renderer and editor converter.
+* Fixed the update notice so it uses the previous version and releases the toolbar after an update.
+
 2026-12-17: v2.17.0
 -------------------
 

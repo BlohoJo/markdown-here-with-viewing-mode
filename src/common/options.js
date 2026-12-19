@@ -102,8 +102,7 @@ function onLoad() {
     cssEdit.value = prefs['main-css'];
     cssSyntaxEdit.value = prefs['syntax-css'];
 
-    mathEnable.checked = prefs['math-enabled'];
-    mathEdit.value = prefs['math-value'];
+    initMathOptions(prefs['math-value']);
 
     forgotToRenderCheckEnabled.checked = prefs['forgot-to-render-check-enabled-2'];
     initToggleMode(prefs['toggle-mode']);
@@ -120,42 +119,6 @@ function onLoad() {
 
   // Load the changelist section
   loadChangelist();
-
-  // Special effort is required to open the test page in these clients.
-  if (navigator.userAgent.indexOf('Thunderbird') >= 0 ||
-      navigator.userAgent.indexOf('Zotero') >= 0) {
-    const testsLink = document.getElementById('tests-link');
-    testsLink.addEventListener('click', function(event) {
-      event.preventDefault();
-      const link = testsLink.querySelector('a');
-      Utils.makeRequestToPrivilegedScript(
-        document,
-        { action: 'open-tab', url: link.href });
-    });
-  }
-
-  // Hide the tests link if the page isn't available. It may be stripped out
-  // of extension packages.
-
-  // Check if our test file exists. Note that we can't use Utils.getLocalFile as it throws
-  // an asynchronous error if the file isn't found.
-  // TODO: When Utils.getLocalFile is changed to return a promise, use it here.
-  fetch('./test/index.html')
-    .then(response => {
-      if (!response.ok) {
-        // The test files aren't present, so hide the button.
-        document.getElementById('tests-link').style.display = 'none';
-      }
-      else {
-        // When the file is absent, Firefox still gives a 200 status, but will throw an
-        // error when the response is read.
-        return response.text();
-      }
-    })
-    .catch(err => {
-      // The test files aren't present, so hide the button.
-      document.getElementById('tests-link').style.display = 'none';
-    });
 
   // Older Thunderbird may try to open this options page in a new ChromeWindow, and it
   // won't work. So in that case we need to tell the user how they can actually open the
@@ -246,7 +209,6 @@ var firstSave = true;
 function checkChange() {
   var newOptions =
         cssEdit.value + cssSyntaxEdit.value +
-        mathEnable.checked + mathEdit.value +
         forgotToRenderCheckEnabled.checked + headerAnchorsEnabled.checked +
         gfmLineBreaksEnabled.checked;
 
@@ -269,8 +231,6 @@ function checkChange() {
         {
           'main-css': cssEdit.value,
           'syntax-css': cssSyntaxEdit.value,
-          'math-enabled': mathEnable.checked,
-          'math-value': mathEdit.value,
           'forgot-to-render-check-enabled-2': forgotToRenderCheckEnabled.checked,
           'header-anchors-enabled': headerAnchorsEnabled.checked,
           'gfm-line-breaks-enabled': gfmLineBreaksEnabled.checked
@@ -405,12 +365,7 @@ function loadChangelist() {
     Utils.getLocalURL('/common/CHANGES.md'),
     'text',
     function(changes) {
-      var markedOptions = {
-            gfm: true,
-            pedantic: false,
-            sanitize: false };
-
-      changes = marked(changes, markedOptions);
+      changes = marked.parse(changes, { gfm: true, pedantic: false });
 
       const changelist = document.getElementById('changelist');
       Utils.saferSetInnerHTML(changelist, changes);
@@ -434,7 +389,7 @@ function loadChangelist() {
         let prevVerStart = null;
 
         for (const h2 of allH2s) {
-          if (h2.textContent.match(new RegExp('v'+version+'$'))) {
+          if (h2.textContent.trim().endsWith('v' + version)) {
             prevVerStart = h2;
             break;
           }
@@ -469,11 +424,73 @@ function loadChangelist() {
     });
 }
 
-// Reset the math img tag template to default.
-function resetMathEdit() {
-  mathEdit.value = OptionsStore.defaults['math-value'];
+// Consent is a separate, immediate action. A CSS autosave, an incoming sync
+// update or the sample preview must never grant access to draft equations.
+async function initMathOptions(legacyTemplate) {
+  const reset = document.getElementById('math-reset-button');
+  const destination = document.getElementById('math-destination');
+  const status = document.getElementById('math-status');
+  const store = OptionsStore.math;
+  let pending = false;
+
+  function showDestination() {
+    const origin = store.destination(mathEdit.value);
+    destination.textContent = origin || Utils.getMessage('options_page__tex_invalid');
+    mathEnable.disabled = !origin;
+  }
+
+  async function refresh() {
+    const state = await store.get(legacyTemplate);
+    mathEdit.value = state.template;
+    mathEnable.checked = state.enabled;
+    mathEdit.disabled = reset.disabled = state.enabled || !state.supported;
+    showDestination();
+    if (!state.supported) {
+      mathEnable.disabled = true;
+      status.textContent = Utils.getMessage('options_page__tex_unavailable');
+    }
+  }
+
+  mathEnable.addEventListener('change', async function() {
+    const requested = mathEnable.checked;
+    pending = true;
+    mathEnable.disabled = mathEdit.disabled = reset.disabled = true;
+    status.textContent = '';
+    try {
+      if (requested) {
+        if (!await store.enable(mathEdit.value)) {
+          status.textContent = Utils.getMessage('options_page__tex_denied');
+        }
+      } else {
+        await store.disable();
+      }
+    } catch {
+      status.textContent = Utils.getMessage('options_page__tex_error');
+    }
+    await refresh();
+    pending = false;
+    if (!status.textContent) showSavedMessage();
+  });
+
+  function editTemplate() {
+    showDestination();
+    status.textContent = '';
+    store.edit(mathEdit.value).catch(() => {
+      status.textContent = Utils.getMessage('options_page__tex_error');
+    });
+  }
+  mathEdit.addEventListener('input', editTemplate);
+  reset.addEventListener('click', () => {
+    mathEdit.value = OptionsStore.defaults['math-value'];
+    editTemplate();
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    // Also reflect grants revoked through about:addons or another options tab.
+    const change = changes[store.consentKey];
+    if (!pending && area === 'local' && change && change.newValue !== change.oldValue) refresh();
+  });
+  await refresh();
 }
-document.getElementById('math-reset-button').addEventListener('click', resetMathEdit, false);
 
 // Handle forgot-to-render checkbox changes
 async function handleForgotToRenderChange(event) {

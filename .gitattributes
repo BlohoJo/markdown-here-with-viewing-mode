@@ -1,2 +1,6 @@
-# Auto detect text files and perform LF normalization
+# Keep verified distribution files byte-identical on Windows checkouts too.
 *.txt -crlf
+src/common/marked.js -text
+src/common/highlightjs/highlight.js -text
+src/common/highlightjs/styles/**/*.css -text
+src/common/vendor/dompurify.min.js -text

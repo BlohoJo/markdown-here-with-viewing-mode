@@ -19,12 +19,45 @@ def runtime_files():
             name = path.relative_to(SRC).as_posix()
             if not path.is_file() or name.startswith('common/test/'):
                 continue
+            # Only the supplied fork PNGs are used. The legacy SVG artwork
+            # remains in the repository for historical reference.
+            if name.startswith('common/images/') and path.suffix != '.png':
+                continue
             if path.name.startswith('.') or path.name in ('Thumbs.db', 'desktop.ini'):
                 continue
             files[name] = path.read_bytes()
             if path.suffix == '.json':
                 json.loads(files[name])
+    for name, digest in json.loads((ROOT / 'utils/vendor-sha256.json').read_bytes()).items():
+        if sha256(files[name]).hexdigest() != digest:
+            raise ValueError(f'Vendored file differs from its reviewed release: {name}')
     return files
+
+
+def write_archive(output, contents):
+    with ZipFile(output, 'w') as archive:
+        for name, data in sorted(contents.items()):
+            # Fixed timestamps, permissions and file order for repeatable builds.
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
+    with ZipFile(output) as archive:
+        if archive.testzip():
+            raise ValueError(f'Invalid archive {output.name}')
+    return output
+
+
+def review_source(files):
+    # Only include explicit build inputs, with the original two-browser manifest.
+    contents = {('src/' + name if name != 'LICENSE' else name): data
+                for name, data in files.items()}
+    for name in ('src/manifest.json', 'utils/build_release.py', 'utils/vendor-sha256.json',
+                 'utils/REVIEW.md', 'PRIVACY.md'):
+        contents[name] = (ROOT / name).read_bytes()
+    contents['README.md'] = contents['utils/REVIEW.md']
+    version = json.loads(contents['src/manifest.json'])['version']
+    return write_archive(DIST / f'markdown-here-viewing-mode-{version}-review-source.zip', contents)
 
 
 def build(browser, suffix, files):
@@ -60,15 +93,9 @@ def build(browser, suffix, files):
     output = DIST / f'markdown-here-viewing-mode-{version}-{browser}.{suffix}'
     contents = files.copy()
     contents['manifest.json'] = (json.dumps(manifest, indent=2) + '\n').encode()
-    with ZipFile(output, 'w') as archive:
-        for name, data in sorted(contents.items()):
-            # Fixed timestamps, permissions and file order for repeatable builds.
-            entry = ZipInfo(name)
-            entry.create_system = 3
-            entry.external_attr = 0o100644 << 16
-            archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
+    write_archive(output, contents)
     with ZipFile(output) as archive:
-        if archive.testzip() or json.loads(archive.read('manifest.json')) != manifest:
+        if json.loads(archive.read('manifest.json')) != manifest:
             raise ValueError(f'Invalid package {output.name}')
     return output
 
@@ -77,6 +104,7 @@ if __name__ == '__main__':
     DIST.mkdir(exist_ok=True)
     resources = runtime_files()
     packages = [build('firefox', 'xpi', resources), build('chromium', 'zip', resources)]
+    review_source(resources)
     checksums = ''.join(f'{sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in packages)
     (DIST / 'SHA256SUMS.txt').write_bytes(checksums.encode())
     print(checksums, end='')

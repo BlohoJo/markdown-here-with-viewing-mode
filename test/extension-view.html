@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Viewing mode sample</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 48px 60px; background: #fbf6fa; color: #28202a; font: 18px/1.4 Arial, sans-serif }
+  header { display: flex; align-items: center; gap: 18px; color: #931662; font-size: 22px; font-weight: bold }
+  h1 { font-size: 42px; letter-spacing: -1px; margin: 23px 0 30px }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 32px }
+  section { background: #fff; border: 1px solid #e7dce3; border-radius: 16px; height: 482px; padding: 25px 32px }
+  h2 { margin: 0 0 25px; font-size: 20px; color: #695861 }
+  #source { margin: 0; font: 17px/1.65 monospace; color: #544853 }
+  section + section { border-top: 5px solid #931662; padding-top: 21px }
+  section + section h2 { color: #931662 }
+  footer { color: #695861; margin-top: 28px }
+</style>
+<header><img width="56" height="56" alt="" src="ICON_URL"> Markdown Here with Viewing Mode</header>
+<h1>Read Markdown in Gmail</h1>
+<main>
+  <section>
+    <h2>Original message</h2>
+    <pre id="source">## Saturday hike
+
+Meet at **9 am** by the trail map.
+
+- Bring water and a snack
+- Wear *comfortable* shoes
+
+| Stop | Time |
+| --- | --- |
+| Lookout | 10 am |
+| Picnic area | Noon |</pre>
+  </section>
+  <section>
+    <h2>Viewing mode</h2>
+    <div id="message" class="a3s"></div>
+  </section>
+</main>
+<footer>Sample message · Toggle again to restore the original.</footer>
+<script>document.querySelector('#message').innerText = document.querySelector('#source').textContent;</script>
+</html>

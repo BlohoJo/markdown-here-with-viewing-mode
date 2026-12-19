@@ -38,8 +38,35 @@
 </script>
 <!-- load extension -->
 <script>
+  function checkDraftText(check) {
+    function draftText(html, reminder = false) {
+      const editor = document.createElement('div');
+      Utils.saferSetInnerHTML(editor, html);
+      return new MdhHtmlToText.MdhHtmlToText(editor, null, reminder);
+    }
+    const lines = draftText('A&nbsp;&nbsp;<div>B<br></div><div><br></div><div>&nbsp;&nbsp;C</div>');
+    check(lines.get() === 'A  \nB\n\n  C', 'editor breaks, indentation and trailing spaces');
+    check(htmlToText('<span title="a > b">&lt;b&gt; &amp; &#x1F680;</span>') === '<b> & 🚀',
+      'decode Unicode and literal markup exactly once');
+    check(htmlToText('a<!--ignore--><style>ignored</style><script>throw 1<\/script>b') === 'ab',
+      'ignore script, style and comment contents');
+    check(draftText('<table><tr><td>one</td><td>two</td></tr></table>').get() === 'one\ttwo',
+      'keep pasted table cells separate');
+    const image = '<img src="cid:attachment" alt="Photo">';
+    check(draftText(image).get() === image, 'preserve an existing image in the draft');
+    const link = '<a href="https://example.test/">click</a>';
+    check(draftText(link + ' `' + link + '`').get() === '[click](https://example.test/) `click`',
+      'keep links outside inline code');
+    check(draftText(link + '<code>**already rendered**</code>', true).get() === 'click',
+      'reminder skips rendered code and does not create Markdown links');
+    const quoted = draftText('**new**<blockquote>**old**</blockquote>');
+    check(!quoted.get().includes('old') && quoted.postprocess(quoted.get()).includes('<blockquote>**old**</blockquote>'),
+      'exclude and restore quoted replies');
+  }
+
   async function run() {
     function check(value, message) { if (!value) throw new Error(message); }
+    checkDraftText(check);
     const first = document.getElementById('first');
     const second = document.getElementById('second');
     const draft = document.getElementById('draft');

@@ -55,7 +55,7 @@ MIT License : https://adampritchard.mit-license.org/
     max-width: 100%;
   }
 
-  #toggle-save-error {
+  #toggle-save-error, #math-status {
     color: #9A2020;
   }
 
@@ -226,9 +226,13 @@ MIT License : https://adampritchard.mit-license.org/
     margin-bottom: 0.3em;
   }
 
-  #tests-link {
-    font-size: 0.5em;
-    text-align: right;
+  #math-destination {
+    overflow-wrap: anywhere;
+  }
+
+  #math-edit {
+    display: block;
+    margin: .5em 0;
   }
 
   #changelist {
@@ -386,7 +390,7 @@ MIT License : https://adampritchard.mit-license.org/
       </div>
       <div>
         <ul class="padded">
-          <li data-i18n="note_options_sync">Changes are automatically saved and synchronized (if sync is enabled in your browser).</li>
+          <li data-i18n="sync_except_tex">Settings save automatically. Browser sync can share preferences except for the TeX service and consent.</li>
           <li data-i18n="note_syntax_styles_after_primary">The syntax highlighting styles are applied after the primary styling, and so take precedence.</li>
           <li data-i18n="note_default_client_styles">Some email editors and browsers impose their own styles. Those may not be apparent here.</li>
         </ul>
@@ -409,6 +413,11 @@ MIT License : https://adampritchard.mit-license.org/
               Releases and installation instructions
             </a>
           </li>
+          <li>
+            <a href="https://github.com/BlohoJo/markdown-here-with-viewing-mode/blob/master/PRIVACY.md" target="_blank" rel="noopener" data-i18n="fork_privacy">
+              Privacy and data use
+            </a>
+          </li>
         </ul>
 
         <hr class="padded"/>
@@ -425,7 +434,6 @@ MIT License : https://adampritchard.mit-license.org/
             <input type="hidden" name="item_number" value="options-page"/>
             <input type="hidden" name="currency_code" value="CAD"/>
             <input type="hidden" name="bn" value="PP-DonationsBF:btn_donate_LG.gif:NonHosted"/>
-            <img alt="" border="0" src="https://www.paypalobjects.com/en_US/i/scr/pixel.gif" width="1" height="1"/>
 
             <input id="paypal-submit-css" class="paypal-button" type="submit" value="Donate with PayPal" alt="PayPal - The safer, easier way to pay online!"/>
             </form>
@@ -497,52 +505,23 @@ MIT License : https://adampritchard.mit-license.org/
         </div>
 
         <div>
-          <input type="checkbox" id="math-enable"/>
-          <input type="text" id="math-edit"/>
+          <p id="math-description" data-i18n="tex_disclosure"></p>
+          <p><span data-i18n="tex_destination"></span> <strong id="math-destination"></strong></p>
+          <input type="checkbox" id="math-enable" disabled aria-describedby="math-description math-destination"/>
+          <label for="math-enable" data-i18n="tex_opt_in"></label>
+          <div id="math-status" role="status"></div>
+          <p data-i18n="tex_local"></p>
         </div>
 
         <div>
-          <button id="math-reset-button" class="button purple">
+          <label for="math-edit" data-i18n="tex_template"></label>
+          <input type="text" id="math-edit" disabled spellcheck="false" aria-describedby="math-help"/>
+          <button id="math-reset-button" class="button purple" disabled>
             <span data-i18n="tex_math_reset_button">Reset to Default</span>
           </button>
+          <p id="math-help" data-i18n="tex_template_help"></p>
+          <p data-i18n="tex_math_customization_1"></p>
         </div>
-
-        <div>
-          <p>
-            <span data-i18n="tex_math_privacy_heading"><strong>Privacy Issues:</strong></span>
-            <ul>
-              <li data-i18n="tex_math_codecogs_privacy_issue_1">
-                To generate the image for the formula, a request is sent to CodeCogs. That effectively means that you are sharing your formula with CodeCogs. It also means that recipients of your message will be making a request to CodeCogs to have the image rendered.
-              </li>
-              <li data-i18n="tex_math_privacy_issue_2">
-                If you customize the formula rendering tag, you should use a secure (https://) path. Not all rendering services provide a secure option.
-              </li>
-            </ul>
-          </p>
-
-          <p>
-            <span data-i18n="tex_math_customization_heading"><strong>Customization and Use:</strong></span>
-            <ul>
-              <li data-i18n="tex_math_customization_1">
-                If this feature is enabled, text between dollar signs — <code>$</code> — will be interpreted as mathematical formulae. For example, <code>$\Delta$</code> would be rendered as a delta symbol.
-              </li>
-              <li data-i18n="tex_math_customization_4">
-                Formulae are rendered to images, so email recipients will have to enable images to be shown to see the rendering.
-              </li>
-              <li data-i18n="tex_math_customization_5">
-                If you customize the rendering tag, you can (and should) use either or both of <code>{mathcode}</code> and <code>{urlmathcode}</code> as placeholders.
-                <ul>
-                  <li data-i18n="tex_math_customization_5_1"><code>{mathcode}</code>: The text between the <code>$</code> symbols — i.e., the raw TeX formula; like <code>\Delta</code>.</li>
-                  <li data-i18n="tex_math_customization_5_2"><code>{urlmathcode}</code>: The URL-encoded form of the TeX formula; like <code>%5CDelta</code>.</li>
-                </ul>
-              </li>
-              <li data-i18n="tex_math_customization_6">
-                If you customize the <code>&lt;img&gt;</code> tag, you should include an <code>alt</code> attribute that has as human-readable a value as possible, like <code>{mathcode}</code>. This value of this attribute will be used for the plaintext version of the email (when sent from Gmail and Thunderbird), and used by screen readers for sight-impaired recipients.
-              </li>
-            </ul>
-          </p>
-        </div>
-
       </div>
 
     </div>
@@ -618,7 +597,6 @@ MIT License : https://adampritchard.mit-license.org/
     </div>
   </div>
 
-  <div id="tests-link"><a href="./test/index.html"><img title="Run tests" src="images/icon16.png"/></a></div>
 
   <div id="saved-msg" role="status" data-i18n="changes_saved">Changes saved</div>
 

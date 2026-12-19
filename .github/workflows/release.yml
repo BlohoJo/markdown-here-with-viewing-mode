@@ -10,7 +10,7 @@ on:
   push:
     branches: ['**']
     tags: ['v*']
-    paths: ['src/**', 'test/**', 'utils/**', '.github/workflows/release.yml']
+    paths: ['src/**', 'test/**', 'utils/**', 'LICENSE', 'PRIVACY.md', '.github/workflows/release.yml']
 
 permissions:
   contents: read
@@ -41,8 +41,11 @@ jobs:
       - name: Build and verify both unsigned packages
         run: |
           python3 utils/build_release.py
+          python3 test/check_packages.py
           (cd dist && sha256sum --check SHA256SUMS.txt)
           cat utils/INSTALL.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Test the installed Chromium extension and capture store screenshots
+        run: CHROME_BIN="$(command -v chromium)" node test/extension-smoke.js
 
       # Each file downloads directly, without an extra ZIP wrapper.
       - name: Firefox XPI
@@ -68,6 +71,18 @@ jobs:
         with:
           path: utils/INSTALL.md
           archive: false
+          if-no-files-found: error
+      - name: Mozilla reviewer source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/*-review-source.zip
+          archive: false
+          if-no-files-found: error
+      - name: Store screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screenshots
+          path: dist/store/*.png
           if-no-files-found: error
 
   release:
